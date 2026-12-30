@@ -16,7 +16,7 @@
         <span slot="label">
             VLESS Encryption
             <a-tooltip>
-                <template slot="title">ML-KEM-768 + X25519 后量子加密，客户端需 Xray ≥ 26.3</template>
+                <template slot="title">ML-KEM-768 + X25519 后量子加密：仅 Xray ≥ 26.3 客户端支持，sing-box / mihomo 等不支持</template>
                 <a-icon type="question-circle" theme="filled"></a-icon>
             </a-tooltip>
         </span>
@@ -32,6 +32,9 @@
         </a-form-item>
     </template>
 </a-form>
+
+<a-alert v-if="inbound.settings.decryption !== 'none'" type="warning" show-icon style="margin-top: 8px"
+         message="VLESS Encryption 仅 Xray ≥ 26.3 客户端可用，sing-box 客户端会直接报 unknown field 而无法连接；用 sing-box 请保持关闭。"></a-alert>
 
 <a-form layout="inline">
     <a-form-item label="fallbacks">

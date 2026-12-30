@@ -63,13 +63,6 @@
                  placeholder="/etc/x-ui/certs/privkey.pem"></a-input>
     </a-form-item>
 </a-form>
-<datalist id="xui-cert-file-list">
-    <option v-for="c in certOptions" :key="c.path" :value="c.path">[[ c.name ]]</option>
-</datalist>
-<datalist id="xui-key-file-list">
-    <option v-for="k in keyOptions" :key="k.path" :value="k.path">[[ k.name ]]</option>
-</datalist>
-
 <a-alert v-if="certSelfSigned" type="warning" show-icon style="margin-top: 10px"
          message="当前证书是自签证书：客户端需要跳过证书校验，面板生成的链接会自动带上 insecure=1。"></a-alert>
 <a-alert v-else-if="selectedCertInfo" type="success" show-icon style="margin-top: 10px"

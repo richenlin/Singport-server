@@ -15,19 +15,36 @@ import (
 // InboundLink is the panel-friendly view of an inbound plus its client share
 // link. It powers the dashboard "inbounds" card and the copy-link action.
 type InboundLink struct {
-	Id       int      `json:"id"`
-	Remark   string   `json:"remark"`
-	Protocol string   `json:"protocol"`
-	Port     int      `json:"port"`
-	Enable   bool     `json:"enable"`
-	Network  string   `json:"network"`
-	Security string   `json:"security"`
-	Features []string `json:"features"`
-	Up       int64    `json:"up"`
-	Down     int64    `json:"down"`
-	Total    int64    `json:"total"`
-	Link     string   `json:"link"`
-	Error    string   `json:"error,omitempty"`
+	Id       int            `json:"id"`
+	Remark   string         `json:"remark"`
+	Protocol string         `json:"protocol"`
+	Port     int            `json:"port"`
+	Enable   bool           `json:"enable"`
+	Network  string         `json:"network"`
+	Security string         `json:"security"`
+	Features []string       `json:"features"`
+	Up       int64          `json:"up"`
+	Down     int64          `json:"down"`
+	Total    int64          `json:"total"`
+	Link     string         `json:"link"`
+	Error    string         `json:"error,omitempty"`
+	Compat   *InboundCompat `json:"compat,omitempty"`
+}
+
+// ClientCompat reports whether a client family can consume an inbound config.
+type ClientCompat struct {
+	Ok      bool     `json:"ok"`
+	Reasons []string `json:"reasons,omitempty"`
+}
+
+// InboundCompat is the per-client-family compatibility verdict shown in the UI.
+type InboundCompat struct {
+	SingBox ClientCompat `json:"singbox"`
+	Xray    ClientCompat `json:"xray"`
+}
+
+func (c *ClientCompat) add(reason string) {
+	c.Reasons = append(c.Reasons, reason)
 }
 
 type inboundUser struct {
@@ -40,12 +57,25 @@ type inboundUser struct {
 	Method   string `json:"method"`
 }
 
+type inboundAccount struct {
+	User string `json:"user"`
+	Pass string `json:"pass"`
+}
+
 type inboundSettings struct {
-	Clients    []inboundUser `json:"clients"`
-	Decryption string        `json:"decryption"`
-	Method     string        `json:"method"`
-	Password   string        `json:"password"`
-	Version    int           `json:"version"`
+	Clients    []inboundUser    `json:"clients"`
+	Accounts   []inboundAccount `json:"accounts"`
+	Auth       string           `json:"auth"`
+	Decryption string           `json:"decryption"`
+	Method     string           `json:"method"`
+	Password   string           `json:"password"`
+	Version    int              `json:"version"`
+}
+
+type inboundHysteriaSettings struct {
+	Version        int    `json:"version"`
+	Auth           string `json:"auth"`
+	UDPIdleTimeout int    `json:"udpIdleTimeout"`
 }
 
 type inboundTLSSettings struct {
@@ -67,8 +97,9 @@ type streamSettings struct {
 		ShortIds    []string `json:"shortIds"`
 	} `json:"realitySettings"`
 	WSSettings *struct {
-		Path string `json:"path"`
-		Host string `json:"host"`
+		Path    string            `json:"path"`
+		Host    string            `json:"host"`
+		Headers map[string]string `json:"headers"`
 	} `json:"wsSettings"`
 	GRPCSettings *struct {
 		ServiceName string `json:"serviceName"`
@@ -83,6 +114,28 @@ type streamSettings struct {
 		Host []string `json:"host"`
 		Path string   `json:"path"`
 	} `json:"httpSettings"`
+	HttpUpgradeSettings *struct {
+		Path string `json:"path"`
+		Host string `json:"host"`
+	} `json:"httpupgradeSettings"`
+	HysteriaSettings *inboundHysteriaSettings `json:"hysteriaSettings"`
+}
+
+// wsHost returns the Host header of a WebSocket transport. The panel stores it
+// in headers.Host (older configs may use a plain host field).
+func (ss *streamSettings) wsHost() string {
+	if ss == nil || ss.WSSettings == nil {
+		return ""
+	}
+	if ss.WSSettings.Host != "" {
+		return ss.WSSettings.Host
+	}
+	for k, v := range ss.WSSettings.Headers {
+		if strings.EqualFold(k, "Host") {
+			return v
+		}
+	}
+	return ""
 }
 
 func (s *InboundService) GetInboundLinks(host string) ([]*InboundLink, error) {
@@ -108,7 +161,7 @@ func (s *InboundService) GetInboundLink(host string, id int) (*InboundLink, erro
 }
 
 func featureList(ss *streamSettings, settings *inboundSettings) []string {
-	features := make([]string, 0, 4)
+	features := make([]string, 0, 5)
 	if ss.Network != "" {
 		features = append(features, ss.Network)
 	}
@@ -153,6 +206,7 @@ func buildInboundLink(inbound *model.Inbound, host string) *InboundLink {
 	link.Network = ss.Network
 	link.Security = ss.Security
 	link.Features = featureList(ss, settings)
+	link.Compat = clientCompat(inbound, settings, ss)
 
 	if inbound.Listen != "" && inbound.Listen != "0.0.0.0" && inbound.Listen != "::" {
 		host = inbound.Listen
@@ -168,18 +222,7 @@ func buildInboundLink(inbound *model.Inbound, host string) *InboundLink {
 	case "vmess":
 		link.Link, link.Error = buildVmessLink(settings, ss, address, inbound.Remark)
 	case "trojan":
-		if len(settings.Clients) == 0 {
-			link.Error = "缺少客户端配置"
-			break
-		}
-		q := url.Values{}
-		q.Set("security", orDefault(ss.Security, "tls"))
-		if ss.TLSSettings != nil && ss.TLSSettings.ServerName != "" {
-			q.Set("sni", ss.TLSSettings.ServerName)
-		}
-		link.Link = fmt.Sprintf("trojan://%s@%s?%s#%s",
-			url.QueryEscape(settings.Clients[0].Password), address, q.Encode(),
-			url.QueryEscape(inbound.Remark))
+		link.Link, link.Error = buildTrojanLink(inbound, settings, ss, address)
 	case "shadowsocks":
 		method, password := settings.Method, settings.Password
 		if len(settings.Clients) > 0 && settings.Clients[0].Method != "" {
@@ -278,13 +321,25 @@ func buildVlessLink(inbound *model.Inbound, settings *inboundSettings, ss *strea
 	case "ws":
 		if ss.WSSettings != nil {
 			q.Set("path", ss.WSSettings.Path)
-			if ss.WSSettings.Host != "" {
-				q.Set("host", ss.WSSettings.Host)
+			if host := ss.wsHost(); host != "" {
+				q.Set("host", host)
 			}
 		}
 	case "grpc":
 		if ss.GRPCSettings != nil {
 			q.Set("serviceName", ss.GRPCSettings.ServiceName)
+		}
+	case "httpupgrade":
+		path, host := "/", ""
+		if ss.HttpUpgradeSettings != nil {
+			if ss.HttpUpgradeSettings.Path != "" {
+				path = ss.HttpUpgradeSettings.Path
+			}
+			host = ss.HttpUpgradeSettings.Host
+		}
+		q.Set("path", path)
+		if host != "" {
+			q.Set("host", host)
 		}
 	case "h2", "http":
 		if ss.HTTPSettings != nil {
@@ -333,12 +388,18 @@ func buildVmessLink(settings *inboundSettings, ss *streamSettings, address strin
 	case "ws":
 		if ss.WSSettings != nil {
 			cfg["path"] = ss.WSSettings.Path
-			cfg["host"] = ss.WSSettings.Host
+			cfg["host"] = ss.wsHost()
 		}
 	case "grpc":
 		cfg["type"] = "gun"
 		if ss.GRPCSettings != nil {
 			cfg["path"] = ss.GRPCSettings.ServiceName
+		}
+	case "httpupgrade":
+		cfg["net"] = "httpupgrade"
+		if ss.HttpUpgradeSettings != nil {
+			cfg["path"] = orDefault(ss.HttpUpgradeSettings.Path, "/")
+			cfg["host"] = ss.HttpUpgradeSettings.Host
 		}
 	case "kcp":
 		if ss.KCPSettings != nil {
@@ -386,4 +447,153 @@ func orDefault(v, def string) string {
 		return def
 	}
 	return v
+}
+
+// buildTrojanLink renders a trojan:// share link including the transport and
+// TLS/REALITY parameters the sing-box client needs.
+func buildTrojanLink(inbound *model.Inbound, settings *inboundSettings, ss *streamSettings, address string) (string, string) {
+	if len(settings.Clients) == 0 || settings.Clients[0].Password == "" {
+		return "", "缺少客户端密码"
+	}
+	q := url.Values{}
+	security := orDefault(ss.Security, "tls")
+	q.Set("security", security)
+	if ss.TLSSettings != nil && ss.TLSSettings.ServerName != "" {
+		q.Set("sni", ss.TLSSettings.ServerName)
+	}
+	if security == "reality" {
+		if ss.RealitySettings == nil || ss.RealitySettings.PrivateKey == "" {
+			return "", "REALITY 缺少 privateKey"
+		}
+		pub, err := x25519PublicKey(ss.RealitySettings.PrivateKey)
+		if err != nil {
+			return "", "REALITY 公钥推导失败"
+		}
+		q.Set("pbk", pub)
+		if len(ss.RealitySettings.ShortIds) > 0 {
+			q.Set("sid", ss.RealitySettings.ShortIds[0])
+		}
+		if len(ss.RealitySettings.ServerNames) > 0 {
+			q.Set("sni", ss.RealitySettings.ServerNames[0])
+		}
+		q.Set("fp", "chrome")
+	} else if security == "tls" {
+		if ss.TLSSettings != nil && len(ss.TLSSettings.ALPN) > 0 {
+			q.Set("alpn", strings.Join(ss.TLSSettings.ALPN, ","))
+		}
+		q.Set("fp", "chrome")
+	}
+	switch ss.Network {
+	case "ws":
+		q.Set("type", "ws")
+		if ss.WSSettings != nil {
+			q.Set("path", ss.WSSettings.Path)
+			if host := ss.wsHost(); host != "" {
+				q.Set("host", host)
+			}
+		}
+	case "grpc":
+		q.Set("type", "grpc")
+		if ss.GRPCSettings != nil {
+			q.Set("serviceName", ss.GRPCSettings.ServiceName)
+		}
+	case "httpupgrade":
+		q.Set("type", "httpupgrade")
+		path, host := "/", ""
+		if ss.HttpUpgradeSettings != nil {
+			if ss.HttpUpgradeSettings.Path != "" {
+				path = ss.HttpUpgradeSettings.Path
+			}
+			host = ss.HttpUpgradeSettings.Host
+		}
+		q.Set("path", path)
+		if host != "" {
+			q.Set("host", host)
+		}
+	default:
+		q.Set("type", orDefault(ss.Network, "tcp"))
+	}
+	return fmt.Sprintf("trojan://%s@%s?%s#%s",
+		url.QueryEscape(settings.Clients[0].Password), address, q.Encode(),
+		url.QueryEscape(inbound.Remark)), ""
+}
+
+// clientCompat computes whether sing-box and Xray clients can consume this
+// inbound. Xray 26 removed several legacy transports/features that older panels
+// still offer, and sing-box lacks a few Xray-only extensions (VLESS Encryption,
+// mKCP, XHTTP, Trojan flow).
+func clientCompat(inbound *model.Inbound, settings *inboundSettings, ss *streamSettings) *InboundCompat {
+	sb := ClientCompat{Ok: true}
+	xr := ClientCompat{Ok: true}
+
+	protocol := string(inbound.Protocol)
+	network := orDefault(ss.Network, "tcp")
+	security := orDefault(ss.Security, "none")
+
+	switch protocol {
+	case "vless", "vmess", "trojan", "shadowsocks", "hysteria2", "hysteria", "socks", "http":
+	case "dokodemo-door":
+		sb.add("端口转发入站（dokodemo-door）不是客户端代理协议")
+	case "mtproto":
+		sb.add("sing-box 不支持 MTProto 出站")
+	default:
+		sb.add("sing-box 不支持协议 " + protocol)
+	}
+
+	// Hysteria2 carries its own QUIC transport, so the network field is the
+	// protocol marker rather than a v2ray transport and must not be validated
+	// against the transport whitelist.
+	if protocol != "hysteria2" && protocol != "hysteria" {
+		switch network {
+		case "tcp", "ws", "grpc", "httpupgrade":
+		case "kcp":
+			xr.add("Xray 26 已移除 mKCP 传输，请改用 tcp / ws / grpc / httpupgrade")
+			sb.add("sing-box 不支持 mKCP 传输")
+		case "quic":
+			xr.add("Xray 26 已移除 QUIC 传输，请改用 tcp / ws / grpc / httpupgrade 或 Hysteria2")
+			sb.add("Xray 26 服务端已不支持 QUIC 传输")
+		case "http", "h2":
+			xr.add("Xray 26 已移除 HTTP/2 传输，请改用 ws / grpc / httpupgrade")
+			sb.add("Xray 26 服务端已不支持 HTTP/2 传输")
+		case "xhttp":
+			sb.add("sing-box 1.14 尚不支持 XHTTP 传输，请改用 httpupgrade / ws / grpc")
+		default:
+			xr.add("Xray 26 不支持传输 " + network)
+			sb.add("sing-box 不支持传输 " + network)
+		}
+	}
+
+	switch security {
+	case "none", "tls":
+	case "reality":
+		if protocol != "vless" && protocol != "trojan" {
+			sb.add("sing-box 的 REALITY 仅支持 VLESS / Trojan")
+		}
+	case "xtls":
+		xr.add("Xray 26 已移除 Legacy XTLS，请改用 tls + flow=xtls-rprx-vision 或 reality")
+		sb.add("sing-box 不支持 Legacy XTLS")
+	default:
+		sb.add("sing-box 不支持安全层 " + security)
+		xr.add("Xray 26 不支持安全层 " + security)
+	}
+
+	if protocol == "vless" {
+		if settings.Decryption != "" && settings.Decryption != "none" {
+			sb.add("VLESS Encryption（ML-KEM-768）仅 Xray ≥ 26.3 客户端支持，sing-box 不支持")
+		}
+		if len(settings.Clients) > 0 {
+			if flow := settings.Clients[0].Flow; flow != "" && flow != "xtls-rprx-vision" {
+				sb.add("sing-box 不支持 flow=" + flow + "（仅支持 xtls-rprx-vision）")
+			}
+		}
+	}
+	if protocol == "trojan" && len(settings.Clients) > 0 && settings.Clients[0].Flow != "" {
+		msg := "Xray 26 已移除 Trojan flow，sing-box 也不支持"
+		xr.add(msg)
+		sb.add(msg)
+	}
+
+	sb.Ok = len(sb.Reasons) == 0
+	xr.Ok = len(xr.Reasons) == 0
+	return &InboundCompat{SingBox: sb, Xray: xr}
 }

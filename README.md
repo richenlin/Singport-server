@@ -60,19 +60,20 @@
 
 | 协议 | 传输 | 说明 |
 | --- | --- | --- |
-| `vmess` | tcp / ws / grpc / h2 / kcp | |
-| `vless` | tcp / ws / grpc / h2 / kcp | Vision 的 flow 收敛为 `xtls-rprx-vision` |
-| `trojan` | tcp | 可与 TLS / REALITY 组合 |
+| `vmess` | tcp / ws / grpc / httpupgrade | AEAD（alterId=0 为佳） |
+| `vless` | tcp / ws / grpc / httpupgrade | Vision 的 flow 收敛为 `xtls-rprx-vision`（仅 tcp） |
+| `trojan` | tcp / ws / grpc / httpupgrade | 可与 TLS / REALITY 组合；Xray 26 已移除 Trojan flow |
 | `shadowsocks` | tcp | 常用 AEAD 方法 |
 | `socks` / `http` | tcp | 本地代理场景 |
-| `dokodemo-door` | tcp | 端口转发 |
-| `hysteria2` | QUIC (h3) | 面板与数据库使用 `hysteria2`，下发内核时映射为 `hysteria`（[`database/model/model.go`](database/model/model.go)） |
+| `dokodemo-door` | tcp | 端口转发（非客户端代理协议） |
+| `hysteria2` | QUIC (h3) | 面板与数据库使用 `hysteria2`，下发内核时映射为 `hysteria`（[`database/model/model.go`](database/model/model.go)）；Xray 26 服务端不支持 salamander obfs |
 
 协议能力边界：
 
 - **REALITY** 仅绑定 TCP 入站（`vless` / `trojan`），开启时强制 `network=tcp`。
-- **VLESS Encryption**（ML-KEM-768 后量子）绑定在 REALITY 载体入站上，由「设置 → 协议密钥」统一管理，不在入站表单里开关。
-- 缺少表单模型的入站（例如 `hysteria2`）在编辑时降级为原始 JSON，避免保存时丢字段。
+- **VLESS Encryption**（ML-KEM-768 后量子）在入站表单的「VLESS Encryption」开关里管理，默认关闭；仅 Xray ≥ 26.3 客户端支持，sing-box 不支持。
+- **传输白名单与 Xray 26 对齐**：mKCP / QUIC / HTTP/2 传输、Legacy XTLS、Trojan flow 已被 Xray 26 移除，保存时后端直接拒绝并提示替代方案（tcp / ws / grpc / httpupgrade）；XHTTP 仅保留配置透传（sing-box 尚不支持）。
+- **sing-box 兼容**：入站表单只提供 sing-box 与 Xray 都支持的传输与安全层；`/xui/inbound/links` 为每个入站返回 `compat.singbox` / `compat.xray` 判定，列表卡片显示「sing-box ✓ / 仅 Xray」，入站菜单可「复制 sing-box 配置」（`POST /xui/inbound/singbox/:id`）。
 
 链接生成（[`web/service/inbound_link.go`](web/service/inbound_link.go)）：
 
@@ -231,17 +232,32 @@ docker run --rm x-ui:dev ./bin/xray-linux-amd64 -version
 
 ## 客户端兼容性
 
-| 入站类型 | 客户端要求 |
-| --- | --- |
-| VLESS + TLS + XTLS Vision | Xray ≥ 1.8 |
-| VLESS + REALITY + Vision | Xray ≥ 1.8；`pbk` / `sid` 由链接携带 |
-| VLESS + REALITY + VLESS Encryption | Xray ≥ 26.3（ML-KEM-768）；更早版本请用 `--no-pq` 部署 |
-| Hysteria 2 | 支持 `hysteria2://` 的客户端：sing-box、mihomo、Hysteria 官方客户端等 |
-| VMess / Trojan / Shadowsocks | 各主流客户端 |
+| 入站类型 | sing-box 客户端 | Xray 客户端 |
+| --- | --- | --- |
+| VLESS + TLS + XTLS Vision | ✅（≥ 1.0） | ✅（≥ 1.8） |
+| VLESS + REALITY + Vision | ✅（需 uTLS 指纹，链接带 `fp=chrome`） | ✅（≥ 1.8） |
+| VLESS + REALITY + VLESS Encryption | ❌ 不支持（`unknown field "encryption"`） | ✅（≥ 26.3） |
+| VLESS / VMess + TLS + HTTPUpgrade | ✅ | ✅ |
+| VMess + ws / grpc + TLS | ✅ | ✅ |
+| Trojan + TLS / REALITY（无 flow） | ✅ | ✅ |
+| Trojan + `flow=xtls-rprx-vision` | ❌ | ❌（Xray 26 已移除） |
+| Shadowsocks | ✅ | ✅ |
+| Hysteria2（无 obfs） | ✅ | ✅（Xray 26 服务端不支持 salamander obfs） |
+| mKCP / QUIC / HTTP2 传输 / Legacy XTLS | ❌ | ❌（Xray 26 已移除） |
+| XHTTP 传输 | ❌（1.14 尚不支持） | ✅ |
+| dokodemo-door / MTProto | ❌ | dokodemo 仅服务端转发 |
 
-### mKCP 与内核版本
+### 服务端为 sing-box 做的适配
 
-Xray 26.x 重写了 mKCP 的线上格式（Finalmask 迁移），与 1.4.x / 25.x 双向不兼容；`vmess + tcp` 则全版本互通。这就是本项目把内核固定在镜像内、不提供面板切换的原因。完整兼容矩阵与 8 协议回归结果见 [docs/HARDENING.md](docs/HARDENING.md)。
+1. **默认关闭 VLESS Encryption**：`decryption=none`；开启后 sing-box 会在解析配置阶段直接失败，表单会给出黄色警告并把该入站标记为「仅 Xray」。
+2. **传输只保留交集**：面板提供 tcp / ws / grpc / httpupgrade；新增 HTTPUpgrade 表单与链接参数。Xray 26 已移除的 mKCP / QUIC / HTTP2 与 sing-box 不支持的 XHTTP 不再出现在新建下拉里（历史配置编辑时会提示并拒绝保存）。
+3. **移除失效选项**：Legacy XTLS 开关与 Trojan flow 选择器删除，后端校验同步拒绝。
+4. **Hysteria2 细节**：链接与导出配置自动带上 `sni`、`insecure`（自签证书为 1，真证书为 0）；Xray 26 服务端不支持 salamander obfs，面板不提供该选项。
+5. **导出 sing-box 配置**：入站菜单「复制 sing-box 配置」由 `POST /xui/inbound/singbox/:id` 生成可直接粘贴的 `outbounds`（含 reality/utls、transport、tls.insecure、obfs 等字段）。
+
+### 内核版本说明
+
+Xray 26.x 移除了 mKCP / QUIC / HTTP2 传输、Legacy XTLS 与 Trojan flow（迁移到 XHTTP / Finalmask / Vision），因此面板与校验都以镜像内的 Xray 26.3.27 为准；`vmess + tcp/ws`、`vless + tcp/ws/grpc/httpupgrade` 在各版本间保持互通。完整兼容矩阵与回归结果见 [docs/HARDENING.md](docs/HARDENING.md)。
 
 
 ## 文档

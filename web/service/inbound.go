@@ -196,6 +196,14 @@ func normalizeInbound(inbound *model.Inbound) {
 		}
 	}
 
+	if network, _ := stream["network"].(string); network == "httpupgrade" {
+		httpupgrade := childMap(stream, "httpupgradeSettings")
+		if path, _ := httpupgrade["path"].(string); strings.TrimSpace(path) == "" {
+			httpupgrade["path"] = "/"
+			changed = true
+		}
+	}
+
 	if changed {
 		if raw, err := json.Marshal(settings); err == nil {
 			inbound.Settings = string(raw)
@@ -280,6 +288,48 @@ func validateInbound(inbound *model.Inbound) error {
 	if protocol == "hysteria2" || protocol == "hysteria" {
 		security = "tls"
 		network = "hysteria"
+	}
+	if security == "" {
+		security = "none"
+	}
+	if network == "" {
+		network = "tcp"
+	}
+
+	// Xray 26 removed these transports and the legacy XTLS security layer; fail
+	// early with an actionable message instead of producing a config the core
+	// refuses to load.
+	switch network {
+	case "tcp", "ws", "grpc", "httpupgrade", "xhttp", "hysteria":
+	case "kcp":
+		return common.NewError("Xray 26 已移除 mKCP 传输，请改用 tcp / ws / grpc / httpupgrade")
+	case "quic":
+		return common.NewError("Xray 26 已移除 QUIC 传输，请改用 tcp / ws / grpc / httpupgrade 或 Hysteria2")
+	case "http", "h2":
+		return common.NewError("Xray 26 已移除 HTTP/2 传输，请改用 ws / grpc / httpupgrade")
+	default:
+		return common.NewError("不支持的传输: ", network)
+	}
+	switch security {
+	case "none", "tls", "reality":
+	case "xtls":
+		return common.NewError("Xray 26 已移除 Legacy XTLS，请改用 tls + flow=xtls-rprx-vision 或 reality")
+	default:
+		return common.NewError("不支持的安全层: ", security)
+	}
+	if protocol == "vless" || protocol == "vmess" {
+		if client := firstClient(); client != nil {
+			if flow, _ := client["flow"].(string); flow != "" && flow != "xtls-rprx-vision" {
+				return common.NewError("仅支持 flow=xtls-rprx-vision")
+			}
+		}
+	}
+	if protocol == "trojan" {
+		if client := firstClient(); client != nil {
+			if flow, _ := client["flow"].(string); flow != "" {
+				return common.NewError("Xray 26 已移除 Trojan flow（如需 Vision 请改用 VLESS + TLS/REALITY）")
+			}
+		}
 	}
 
 	if security == "reality" {

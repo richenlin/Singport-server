@@ -1,5 +1,14 @@
 {{define "form/inbound"}}
 <a-alert v-if="inModal.error" type="error" show-icon :message="inModal.error" style="margin-bottom: 14px"></a-alert>
+<a-alert v-if="compatIssues.length > 0" type="warning" show-icon style="margin-bottom: 14px"
+         :message="'sing-box 客户端无法使用当前配置：' + compatIssues.join('；')"></a-alert>
+
+<datalist id="xui-cert-file-list">
+    <option v-for="c in certOptions" :key="c.path" :value="c.path">[[ c.name ]]</option>
+</datalist>
+<datalist id="xui-key-file-list">
+    <option v-for="k in keyOptions" :key="k.path" :value="k.path">[[ k.name ]]</option>
+</datalist>
 
 <!-- 快速模板：仅新建时显示 -->
 <div class="form-section" v-if="inModal.isAdd">

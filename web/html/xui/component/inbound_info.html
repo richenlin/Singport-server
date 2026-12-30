@@ -24,6 +24,11 @@
     <p>grpc serviceName: <a-tag color="green">[[ inbound.serviceName ]]</a-tag></p>
 </template>
 
+<template v-if="inbound.stream.network === 'httpupgrade'">
+    <p>httpupgrade path: <a-tag color="green">[[ inbound.stream.httpupgrade.path || '/' ]]</a-tag></p>
+    <p>httpupgrade host: <a-tag :color="inbound.stream.httpupgrade.host ? 'green' : 'orange'">[[ inbound.stream.httpupgrade.host || '未设置' ]]</a-tag></p>
+</template>
+
 <template v-if="inbound.tls || inbound.xtls">
     <p v-if="inbound.tls">tls: <a-tag color="green">开启</a-tag></p>
     <p v-if="inbound.xtls">xtls: <a-tag color="green">开启</a-tag></p>

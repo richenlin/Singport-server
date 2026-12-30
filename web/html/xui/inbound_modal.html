@@ -79,6 +79,7 @@
             presets: [
                 { key: 'reality', title: 'VLESS + REALITY', hint: '无需证书 · 伪装真实站点 · 推荐', port: 3389 },
                 { key: 'vision', title: 'VLESS + TLS + Vision', hint: '需证书 · 常用 8443/TCP', port: 8443 },
+                { key: 'httpupgrade', title: 'VLESS + TLS + HTTPUpgrade', hint: '需证书 · 抗探测 · sing-box 支持', port: 8443 },
                 { key: 'hy2', title: 'Hysteria2', hint: 'UDP + QUIC · 需证书', port: 3389 },
                 { key: 'trojan', title: 'Trojan + TLS', hint: '需证书 · 可回落伪装', port: 8443 },
                 { key: 'vmess', title: 'VMess + WS + TLS', hint: '需证书 · 兼容性最好', port: 8080 },
@@ -106,6 +107,43 @@
             certSelfSigned() {
                 const info = this.selectedCertInfo;
                 return !!(info && info.selfSigned);
+            },
+            legacyNetwork() {
+                return ['kcp', 'quic', 'http', 'h2'].includes(this.inbound.stream.network);
+            },
+            compatIssues() {
+                const inbound = this.inbound;
+                const issues = [];
+                const p = inbound.protocol;
+                const network = inbound.stream.network || 'tcp';
+                const security = inbound.stream.security || 'none';
+                if (['kcp', 'quic', 'http', 'h2'].includes(network)) {
+                    issues.push('传输 ' + network + ' 已被 Xray 26 移除，sing-box 也不支持');
+                }
+                if (network === 'xhttp') {
+                    issues.push('XHTTP 传输 sing-box 1.14 尚不支持');
+                }
+                if (security === 'xtls') {
+                    issues.push('Legacy XTLS 已被 Xray 26 移除');
+                }
+                if (p === Protocols.VLESS) {
+                    if (inbound.settings.decryption && inbound.settings.decryption !== 'none') {
+                        issues.push('VLESS Encryption 仅 Xray ≥ 26.3 客户端支持');
+                    }
+                    const flow = inbound.settings.vlesses && inbound.settings.vlesses[0]
+                        ? inbound.settings.vlesses[0].flow : '';
+                    if (flow && flow !== FLOW_CONTROL.VISION) {
+                        issues.push('flow=' + flow + ' sing-box 不支持');
+                    }
+                }
+                if (p === Protocols.TROJAN && inbound.settings.clients && inbound.settings.clients[0]
+                    && inbound.settings.clients[0].flow) {
+                    issues.push('Trojan flow 已被 Xray 26 移除');
+                }
+                if (p === Protocols.DOKODEMO) {
+                    issues.push('端口转发入站不是客户端代理协议');
+                }
+                return issues;
             },
         },
         watch: {
@@ -153,6 +191,17 @@
                 }
                 if (p === Protocols.SHADOWSOCKS && !inbound.settings.password) {
                     return 'Shadowsocks 密码不能为空';
+                }
+                const network = inbound.stream.network || 'tcp';
+                const security = inbound.stream.security || 'none';
+                if (['kcp', 'quic', 'http', 'h2'].includes(network)) {
+                    return 'Xray 26 已移除 ' + network + ' 传输，请改选 tcp / ws / grpc / httpupgrade';
+                }
+                if (security === 'xtls') {
+                    return 'Xray 26 已移除 Legacy XTLS，请改用 tls + flow=xtls-rprx-vision 或 reality';
+                }
+                if (p === Protocols.TROJAN && inbound.settings.clients[0].flow) {
+                    return 'Xray 26 已移除 Trojan flow，如需 Vision 请改用 VLESS + TLS/REALITY';
                 }
                 if (p === Protocols.HYSTERIA) {
                     if (!inbound.settings.clients[0].auth) {
@@ -275,6 +324,18 @@
                         this.dbInbound.remark = remark || 'vless-vision';
                         break;
                     }
+                    case 'httpupgrade': {
+                        inbound.protocol = Protocols.VLESS;
+                        inbound.stream.network = 'httpupgrade';
+                        inbound.stream.httpupgrade.path = '/hu';
+                        inbound.stream.httpupgrade.host = location.hostname;
+                        inbound.tls = true;
+                        inbound.stream.tls.server = location.hostname;
+                        inbound.stream.tls.alpn = ['http/1.1'];
+                        inbound.stream.tls.certs = [this.defaultCert()];
+                        this.dbInbound.remark = remark || 'vless-httpupgrade';
+                        break;
+                    }
                     case 'hy2': {
                         inbound.protocol = Protocols.HYSTERIA;
                         inbound.stream.tls.server = location.hostname;
@@ -314,6 +375,27 @@
                 }
                 inModal.inbound = inbound;
             },
+            onRealityChange(enabled) {
+                const inbound = this.inbound;
+                if (!enabled) {
+                    return;
+                }
+                inbound.stream.network = 'tcp';
+                const reality = inbound.stream.reality;
+                if (!reality.dest) {
+                    reality.dest = 'swdist.apple.com:443';
+                }
+                if (!reality.serverNames || reality.serverNames.length === 0) {
+                    reality.serverNames = ['swdist.apple.com'];
+                }
+                if (!reality.privateKey) {
+                    this.generateRealityKeys();
+                }
+                if (inbound.settings && inbound.settings.decryption && inbound.settings.decryption !== 'none') {
+                    inbound.settings.decryption = 'none';
+                    this.$message.info('已关闭 VLESS Encryption（sing-box 客户端不支持）');
+                }
+            },
             syncHysteriaAuth() {
                 const inbound = this.inbound;
                 if (inbound.protocol !== Protocols.HYSTERIA) {
@@ -330,9 +412,11 @@
                 this.inbound.settings.clients[0].auth = auth;
                 this.syncHysteriaAuth();
             },
-            streamNetworkChange(oldValue) {
-                if (oldValue === 'kcp') {
-                    this.inModal.inbound.tls = false;
+            streamNetworkChange() {
+                const inbound = this.inModal.inbound;
+                if (inbound.reality && inbound.stream.network !== 'tcp') {
+                    inbound.stream.network = 'tcp';
+                    this.$message.info('REALITY 仅支持 tcp 传输');
                 }
             },
             async toggleVlessEnc(enabled) {

@@ -36,6 +36,7 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.POST("/update/:id", a.updateInbound)
 	g.POST("/certs", a.getCerts)
 	g.POST("/apply", a.applyConfig)
+	g.POST("/singbox/:id", a.singboxConfig)
 }
 
 func (a *InboundController) startTask() {
@@ -127,6 +128,18 @@ func (a *InboundController) delInbound(c *gin.Context) {
 func (a *InboundController) getCerts(c *gin.Context) {
 	certs, keys := service.ListCertFiles()
 	jsonObj(c, gin.H{"certs": certs, "keys": keys}, nil)
+}
+
+// singboxConfig renders a ready-to-paste sing-box client config for an inbound.
+func (a *InboundController) singboxConfig(c *gin.Context) {
+	id := getUriId(c)
+	inbound, err := a.inboundService.GetInbound(int(id))
+	if err != nil {
+		jsonObj(c, nil, err)
+		return
+	}
+	export, err := service.BuildSingBoxExport(inbound, requestHost(c))
+	jsonObj(c, export, err)
 }
 
 // applyConfig restarts xray right away instead of waiting for the 10 second

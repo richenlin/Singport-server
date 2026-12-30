@@ -416,6 +416,26 @@ class GrpcStreamSettings extends XrayCommonClass {
     }
 }
 
+class HttpUpgradeStreamSettings extends XrayCommonClass {
+    constructor(path = '/', host = '') {
+        super();
+        this.path = path || '/';
+        this.host = host || '';
+    }
+
+    static fromJson(json = {}) {
+        return new HttpUpgradeStreamSettings(json.path || '/', json.host || '');
+    }
+
+    toJson() {
+        const out = {path: this.path || '/'};
+        if (this.host) {
+            out.host = this.host;
+        }
+        return out;
+    }
+}
+
 class RealityStreamSettings extends XrayCommonClass {
     constructor(show = false,
                 dest = '',
@@ -620,6 +640,7 @@ class StreamSettings extends XrayCommonClass {
                 grpcSettings=new GrpcStreamSettings(),
                 hysteriaSettings=new HysteriaStreamSettings(),
                 realitySettings=new RealityStreamSettings(),
+                httpupgradeSettings=new HttpUpgradeStreamSettings(),
                 ) {
         super();
         this.network = network;
@@ -633,6 +654,7 @@ class StreamSettings extends XrayCommonClass {
         this.grpc = grpcSettings;
         this.hysteria = hysteriaSettings;
         this.reality = realitySettings;
+        this.httpupgrade = httpupgradeSettings;
     }
 
     get isTls() {
@@ -690,6 +712,7 @@ class StreamSettings extends XrayCommonClass {
             GrpcStreamSettings.fromJson(json.grpcSettings),
             HysteriaStreamSettings.fromJson(json.hysteriaSettings),
             RealityStreamSettings.fromJson(json.realitySettings),
+            HttpUpgradeStreamSettings.fromJson(json.httpupgradeSettings),
         );
     }
 
@@ -708,6 +731,7 @@ class StreamSettings extends XrayCommonClass {
             grpcSettings: network === 'grpc' ? this.grpc.toJson() : undefined,
             hysteriaSettings: network === 'hysteria' ? this.hysteria.toJson() : undefined,
             realitySettings: this.security === 'reality' ? this.reality.toJson() : undefined,
+            httpupgradeSettings: network === 'httpupgrade' ? this.httpupgrade.toJson() : undefined,
         };
     }
 }
@@ -986,6 +1010,7 @@ class Inbound extends XrayCommonClass {
             case "http":
             case "quic":
             case "grpc":
+            case "httpupgrade":
                 return true;
             default:
                 return false;
@@ -1022,6 +1047,7 @@ class Inbound extends XrayCommonClass {
         switch (this.protocol) {
             case Protocols.VMESS:
             case Protocols.VLESS:
+            case Protocols.TROJAN:
             case Protocols.SHADOWSOCKS:
                 return true;
             default:
@@ -1092,6 +1118,9 @@ class Inbound extends XrayCommonClass {
             path = this.stream.quic.key;
         } else if (network === 'grpc') {
             path = this.stream.grpc.serviceName;
+        } else if (network === 'httpupgrade') {
+            path = this.stream.httpupgrade.path || '/';
+            host = this.stream.httpupgrade.host || '';
         }
 
         if (this.stream.security === 'tls') {
@@ -1169,6 +1198,12 @@ class Inbound extends XrayCommonClass {
             case "grpc":
                 const grpc = this.stream.grpc;
                 params.set("serviceName", grpc.serviceName);
+                break;
+            case "httpupgrade":
+                params.set("path", this.stream.httpupgrade.path || "/");
+                if (this.stream.httpupgrade.host) {
+                    params.set("host", this.stream.httpupgrade.host);
+                }
                 break;
         }
 
