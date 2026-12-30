@@ -488,6 +488,9 @@ class TlsStreamSettings extends XrayCommonClass {
         if (!ObjectUtil.isEmpty(json.certificates)) {
             certs = json.certificates.map(cert => TlsStreamSettings.Cert.fromJson(cert));
         }
+        if (!certs || certs.length === 0) {
+            certs = [new TlsStreamSettings.Cert()];
+        }
 
         return new TlsStreamSettings(
             json.serverName,
@@ -525,10 +528,12 @@ TlsStreamSettings.Cert = class extends XrayCommonClass {
                 json.keyFile,
             );
         } else {
+            const cert = Array.isArray(json.certificate) ? json.certificate.join('\n') : (json.certificate || '');
+            const key = Array.isArray(json.key) ? json.key.join('\n') : (json.key || '');
             return new TlsStreamSettings.Cert(
                 false, '', '',
-                json.certificate.join('\n'),
-                json.key.join('\n'),
+                cert,
+                key,
             );
         }
     }
@@ -552,12 +557,20 @@ class HysteriaStreamSettings extends XrayCommonClass {
     constructor(version = 2,
                 udpIdleTimeout = 60,
                 masqueradeType = 'string',
-                masqueradeContent = '<!doctype html><html><body>It works!</body></html>') {
+                masqueradeContent = '<!doctype html><html><body>It works!</body></html>',
+                auth = '',
+                masqueradeUrl = '',
+                masqueradeFile = '',
+                statusCode = 200) {
         super();
         this.version = version;
         this.udpIdleTimeout = udpIdleTimeout;
         this.masqueradeType = masqueradeType;
         this.masqueradeContent = masqueradeContent;
+        this.auth = auth;
+        this.masqueradeUrl = masqueradeUrl;
+        this.masqueradeFile = masqueradeFile;
+        this.statusCode = statusCode;
     }
 
     static fromJson(json = {}) {
@@ -567,18 +580,30 @@ class HysteriaStreamSettings extends XrayCommonClass {
             json.udpIdleTimeout || 60,
             masq.type || 'string',
             masq.content || '<!doctype html><html><body>It works!</body></html>',
+            json.auth || '',
+            masq.url || '',
+            masq.file || '',
+            masq.statusCode || 200,
         );
     }
 
     toJson() {
+        const masquerade = {
+            type: this.masqueradeType || 'string',
+            statusCode: this.statusCode || 200,
+        };
+        if (masquerade.type === 'url') {
+            masquerade.url = this.masqueradeUrl || '';
+        } else if (masquerade.type === 'file') {
+            masquerade.file = this.masqueradeFile || '';
+        } else {
+            masquerade.content = this.masqueradeContent || '';
+        }
         return {
-            version: 2,
-            udpIdleTimeout: this.udpIdleTimeout,
-            masquerade: {
-                type: this.masqueradeType,
-                statusCode: 200,
-                content: this.masqueradeContent,
-            },
+            version: this.version || 2,
+            auth: this.auth || '',
+            udpIdleTimeout: this.udpIdleTimeout || 60,
+            masquerade: masquerade,
         };
     }
 }
@@ -654,8 +679,8 @@ class StreamSettings extends XrayCommonClass {
             tls = TlsStreamSettings.fromJson(json.tlsSettings);
         }
         return new StreamSettings(
-            json.network,
-            json.security,
+            json.network || 'tcp',
+            json.security || 'none',
             tls,
             TcpStreamSettings.fromJson(json.tcpSettings),
             KcpStreamSettings.fromJson(json.kcpSettings),
@@ -741,9 +766,11 @@ class Inbound extends XrayCommonClass {
             this.stream.network = 'hysteria';
             this.stream.security = 'tls';
             this.stream.tls.server = location.hostname;
-            this.stream.tls.alpn = 'h3';
-            this.stream.tls.certs = [new TlsStreamSettings.Cert(false, '/certs/fullchain.pem',
-                '/certs/privkey.pem', '', '')];
+            this.stream.tls.alpn = ['h3'];
+            this.stream.tls.certs = [new TlsStreamSettings.Cert(true, '/etc/x-ui/certs/hy2.crt',
+                '/etc/x-ui/certs/hy2.key', '', '')];
+            const auth = this.settings.clients && this.settings.clients[0] ? this.settings.clients[0].auth : '';
+            this.stream.hysteria.auth = auth;
         }
     }
 
@@ -1186,8 +1213,31 @@ class Inbound extends XrayCommonClass {
             case Protocols.VLESS: return this.genVLESSLink(address, remark);
             case Protocols.SHADOWSOCKS: return this.genSSLink(address, remark);
             case Protocols.TROJAN: return this.genTrojanLink(address, remark);
+            case Protocols.HYSTERIA: return this.genHysteriaLink(address, remark);
             default: return '';
         }
+    }
+
+    genHysteriaLink(address='', remark='') {
+        if (this.protocol !== Protocols.HYSTERIA) {
+            return '';
+        }
+        const auth = this.settings.clients && this.settings.clients[0] ? this.settings.clients[0].auth : '';
+        if (!auth) {
+            return '';
+        }
+        const params = new URLSearchParams();
+        const sni = this.stream.tls.server || '';
+        if (sni) {
+            params.set('sni', sni);
+        }
+        // 自签证书需要 insecure=1（与后端 inbound_link.go 的判定保持一致）
+        const cert = this.stream.tls.certs && this.stream.tls.certs[0];
+        params.set('insecure', '0');
+        if (cert && !cert.useFile) {
+            params.set('insecure', '1');
+        }
+        return `hysteria2://${auth}@${address}:${this.port}/?${params.toString()}#${encodeURIComponent(remark)}`;
     }
 
     static fromJson(json={}) {
@@ -1204,7 +1254,14 @@ class Inbound extends XrayCommonClass {
 
     toJson() {
         let streamSettings;
-        if (this.canEnableStream() || this.protocol === Protocols.TROJAN) {
+        if (this.protocol === Protocols.HYSTERIA) {
+            // hysteriaSettings.auth 必须与 clients[0].auth 一致，否则 xray 拒绝启动
+            const auth = this.settings.clients && this.settings.clients[0] ? this.settings.clients[0].auth : '';
+            if (auth) {
+                this.stream.hysteria.auth = auth;
+            }
+        }
+        if (this.canEnableStream() || this.protocol === Protocols.TROJAN || this.protocol === Protocols.HYSTERIA) {
             streamSettings = this.stream.toJson();
         }
         return {
@@ -1288,9 +1345,13 @@ Inbound.VmessSettings = class extends Inbound.Settings {
     }
 
     static fromJson(json={}) {
+        const clients = (json.clients || []).map(client => Inbound.VmessSettings.Vmess.fromJson(client));
+        if (clients.length === 0) {
+            clients.push(new Inbound.VmessSettings.Vmess());
+        }
         return new Inbound.VmessSettings(
             Protocols.VMESS,
-            json.clients.map(client => Inbound.VmessSettings.Vmess.fromJson(client)),
+            clients,
             ObjectUtil.isEmpty(json.disableInsecureEncryption) ? false : json.disableInsecureEncryption,
         );
     }
@@ -1337,11 +1398,15 @@ Inbound.VLESSSettings = class extends Inbound.Settings {
     }
 
     static fromJson(json={}) {
+        const clients = (json.clients || []).map(client => Inbound.VLESSSettings.VLESS.fromJson(client));
+        if (clients.length === 0) {
+            clients.push(new Inbound.VLESSSettings.VLESS());
+        }
         return new Inbound.VLESSSettings(
             Protocols.VLESS,
-            json.clients.map(client => Inbound.VLESSSettings.VLESS.fromJson(client)),
-            json.decryption,
-            Inbound.VLESSSettings.Fallback.fromJson(json.fallbacks),
+            clients,
+            ObjectUtil.isEmpty(json.decryption) ? 'none' : json.decryption,
+            Inbound.VLESSSettings.Fallback.fromJson(json.fallbacks || []),
         );
     }
 
@@ -1355,16 +1420,16 @@ Inbound.VLESSSettings = class extends Inbound.Settings {
 };
 Inbound.VLESSSettings.VLESS = class extends XrayCommonClass {
 
-    constructor(id=RandomUtil.randomUUID(), flow=FLOW_CONTROL.DIRECT) {
+    constructor(id=RandomUtil.randomUUID(), flow='') {
         super();
         this.id = id;
-        this.flow = flow;
+        this.flow = flow || '';
     }
 
     static fromJson(json={}) {
         return new Inbound.VLESSSettings.VLESS(
             json.id,
-            json.flow,
+            json.flow || '',
         );
     }
 };
@@ -1433,20 +1498,23 @@ Inbound.TrojanSettings = class extends Inbound.Settings {
 
     static fromJson(json={}) {
         const clients = [];
-        for (const c of json.clients) {
+        for (const c of (json.clients || [])) {
             clients.push(Inbound.TrojanSettings.Client.fromJson(c));
+        }
+        if (clients.length === 0) {
+            clients.push(new Inbound.TrojanSettings.Client());
         }
         return new Inbound.TrojanSettings(
             Protocols.TROJAN,
             clients,
-            Inbound.TrojanSettings.Fallback.fromJson(json.fallbacks),);
+            Inbound.TrojanSettings.Fallback.fromJson(json.fallbacks || []),);
     }
 };
 Inbound.TrojanSettings.Client = class extends XrayCommonClass {
-    constructor(password=RandomUtil.randomSeq(10), flow=FLOW_CONTROL.DIRECT) {
+    constructor(password=RandomUtil.randomSeq(10), flow='') {
         super();
         this.password = password;
-        this.flow = flow;
+        this.flow = flow || '';
     }
 
     toJson() {
@@ -1569,7 +1637,7 @@ Inbound.MtprotoSettings = class extends Inbound.Settings {
     static fromJson(json={}) {
         return new Inbound.MtprotoSettings(
             Protocols.MTPROTO,
-            json.users.map(user => Inbound.MtprotoSettings.MtUser.fromJson(user)),
+            (json.users || []).map(user => Inbound.MtprotoSettings.MtUser.fromJson(user)),
         );
     }
 
@@ -1610,9 +1678,12 @@ Inbound.SocksSettings = class extends Inbound.Settings {
     static fromJson(json={}) {
         let accounts;
         if (json.auth === 'password') {
-            accounts = json.accounts.map(
+            accounts = (json.accounts || []).map(
                 account => Inbound.SocksSettings.SocksAccount.fromJson(account)
             )
+            if (accounts.length === 0) {
+                accounts = [new Inbound.SocksSettings.SocksAccount()];
+            }
         }
         return new Inbound.SocksSettings(
             Protocols.SOCKS,
@@ -1696,7 +1767,7 @@ Inbound.HysteriaSettings = class extends Inbound.Settings {
         if (clients.length === 0) {
             clients = [new Inbound.HysteriaSettings.Client()];
         }
-        return new Inbound.HysteriaSettings(Protocols.HYSTERIA, clients, 60);
+        return new Inbound.HysteriaSettings(Protocols.HYSTERIA, clients, json.udpIdleTimeout || 60);
     }
 
     toJson() {

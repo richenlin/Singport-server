@@ -3,6 +3,8 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 	"x-ui/database"
 	"x-ui/database/model"
@@ -98,13 +100,249 @@ func (s *InboundService) checkPortExist(port int, protocol string, streamSetting
 	return false, nil
 }
 
+// ensureJSONMap unmarshals raw into a map, returning an empty map when the
+// input is empty or not an object.
+func ensureJSONMap(raw string) map[string]interface{} {
+	m := make(map[string]interface{})
+	if strings.TrimSpace(raw) == "" {
+		return m
+	}
+	if err := json.Unmarshal([]byte(raw), &m); err != nil || m == nil {
+		return make(map[string]interface{})
+	}
+	return m
+}
+
+// childMap returns m[key] as a JSON object, creating it when missing.
+func childMap(m map[string]interface{}, key string) map[string]interface{} {
+	if v, ok := m[key].(map[string]interface{}); ok && v != nil {
+		return v
+	}
+	v := make(map[string]interface{})
+	m[key] = v
+	return v
+}
+
+// normalizeInbound fills in the defaults that the panel form relies on and
+// keeps duplicated fields in sync, so a half-filled payload still produces a
+// config that xray accepts. It never overwrites values the operator set.
+func normalizeInbound(inbound *model.Inbound) {
+	protocol := string(inbound.Protocol)
+	settings := ensureJSONMap(inbound.Settings)
+	stream := ensureJSONMap(inbound.StreamSettings)
+	changed := false
+
+	switch protocol {
+	case "hysteria2", "hysteria":
+		// Hysteria2 keeps the auth password in two places: settings.clients[0].auth
+		// (per-user) and streamSettings.hysteriaSettings.auth (server side). The
+		// old form only wrote the first one, which made xray reject the config.
+		auth := ""
+		clients, _ := settings["clients"].([]interface{})
+		if len(clients) > 0 {
+			if client, ok := clients[0].(map[string]interface{}); ok {
+				auth, _ = client["auth"].(string)
+				if email, _ := client["email"].(string); strings.TrimSpace(email) == "" {
+					client["email"] = "h2"
+					changed = true
+				}
+			}
+		}
+		if _, ok := settings["version"]; !ok {
+			settings["version"] = 2
+			changed = true
+		}
+		if stream["network"] != "hysteria" {
+			stream["network"] = "hysteria"
+			changed = true
+		}
+		if stream["security"] != "tls" {
+			stream["security"] = "tls"
+			changed = true
+		}
+		tlsSettings := childMap(stream, "tlsSettings")
+		if alpn, _ := tlsSettings["alpn"].([]interface{}); len(alpn) == 0 {
+			tlsSettings["alpn"] = []string{"h3"}
+			changed = true
+		}
+		hysteriaSettings := childMap(stream, "hysteriaSettings")
+		if _, ok := hysteriaSettings["version"]; !ok {
+			hysteriaSettings["version"] = 2
+			changed = true
+		}
+		if _, ok := hysteriaSettings["udpIdleTimeout"]; !ok {
+			hysteriaSettings["udpIdleTimeout"] = 60
+			changed = true
+		}
+		if auth != "" && hysteriaSettings["auth"] != auth {
+			hysteriaSettings["auth"] = auth
+			changed = true
+		}
+		if _, ok := hysteriaSettings["masquerade"]; !ok {
+			hysteriaSettings["masquerade"] = map[string]interface{}{
+				"type":       "string",
+				"statusCode": 200,
+				"content":    "<!doctype html><html><body>It works!</body></html>",
+			}
+			changed = true
+		}
+	case "vless", "trojan":
+		// REALITY only works on raw TCP; silently fix a non-tcp selection.
+		if security, _ := stream["security"].(string); security == "reality" {
+			if network, _ := stream["network"].(string); network != "tcp" {
+				stream["network"] = "tcp"
+				changed = true
+			}
+		}
+	}
+
+	if changed {
+		if raw, err := json.Marshal(settings); err == nil {
+			inbound.Settings = string(raw)
+		}
+		if raw, err := json.Marshal(stream); err == nil {
+			inbound.StreamSettings = string(raw)
+		}
+	}
+}
+
+// validateInbound rejects incomplete or broken configs before they reach the
+// database, so the operator gets an actionable message instead of an xray
+// process that refuses to start.
+func validateInbound(inbound *model.Inbound) error {
+	if inbound.Port <= 0 || inbound.Port > 65535 {
+		return common.NewError("端口必须在 1-65535 之间")
+	}
+	protocol := string(inbound.Protocol)
+	switch protocol {
+	case "vmess", "vless", "trojan", "shadowsocks", "dokodemo-door", "socks", "http", "hysteria2", "hysteria", "mtproto":
+	default:
+		return common.NewError("不支持的协议: ", protocol)
+	}
+
+	settings := map[string]interface{}{}
+	if strings.TrimSpace(inbound.Settings) != "" {
+		if err := json.Unmarshal([]byte(inbound.Settings), &settings); err != nil {
+			return common.NewError("settings 不是合法 JSON")
+		}
+	}
+	stream := map[string]interface{}{}
+	if strings.TrimSpace(inbound.StreamSettings) != "" {
+		if err := json.Unmarshal([]byte(inbound.StreamSettings), &stream); err != nil {
+			return common.NewError("streamSettings 不是合法 JSON")
+		}
+	}
+
+	firstClient := func() map[string]interface{} {
+		clients, _ := settings["clients"].([]interface{})
+		if len(clients) == 0 {
+			return nil
+		}
+		client, _ := clients[0].(map[string]interface{})
+		return client
+	}
+
+	switch protocol {
+	case "vless", "vmess":
+		client := firstClient()
+		if client == nil {
+			return common.NewError("缺少客户端配置（clients）")
+		}
+		if id, _ := client["id"].(string); strings.TrimSpace(id) == "" {
+			return common.NewError("客户端 UUID 不能为空")
+		}
+	case "trojan":
+		client := firstClient()
+		if client == nil {
+			return common.NewError("缺少客户端配置（clients）")
+		}
+		if pwd, _ := client["password"].(string); strings.TrimSpace(pwd) == "" {
+			return common.NewError("Trojan 密码不能为空")
+		}
+	case "shadowsocks":
+		method, _ := settings["method"].(string)
+		password, _ := settings["password"].(string)
+		if strings.TrimSpace(method) == "" || strings.TrimSpace(password) == "" {
+			return common.NewError("Shadowsocks 需要填写加密方式与密码")
+		}
+	case "hysteria2", "hysteria":
+		client := firstClient()
+		if client == nil {
+			return common.NewError("Hysteria2 需要客户端认证密码")
+		}
+		if auth, _ := client["auth"].(string); strings.TrimSpace(auth) == "" {
+			return common.NewError("Hysteria2 认证密码不能为空")
+		}
+	}
+
+	security, _ := stream["security"].(string)
+	network, _ := stream["network"].(string)
+	if protocol == "hysteria2" || protocol == "hysteria" {
+		security = "tls"
+		network = "hysteria"
+	}
+
+	if security == "reality" {
+		reality, _ := stream["realitySettings"].(map[string]interface{})
+		if reality == nil {
+			return common.NewError("REALITY 缺少 realitySettings")
+		}
+		if pk, _ := reality["privateKey"].(string); strings.TrimSpace(pk) == "" {
+			return common.NewError("REALITY 需要 privateKey（点「生成密钥」即可）")
+		}
+		if names, _ := reality["serverNames"].([]interface{}); len(names) == 0 {
+			return common.NewError("REALITY 至少需要一个 serverName")
+		}
+		if network != "tcp" {
+			return common.NewError("REALITY 仅支持 tcp 传输")
+		}
+	}
+
+	if security == "tls" {
+		tlsSettings, _ := stream["tlsSettings"].(map[string]interface{})
+		if tlsSettings == nil {
+			return common.NewError("TLS 缺少 tlsSettings")
+		}
+		certs, _ := tlsSettings["certificates"].([]interface{})
+		if len(certs) == 0 {
+			return common.NewError("TLS 需要配置证书")
+		}
+		cert, _ := certs[0].(map[string]interface{})
+		certFile, _ := cert["certificateFile"].(string)
+		keyFile, _ := cert["keyFile"].(string)
+		if certFile != "" || keyFile != "" {
+			if certFile == "" || keyFile == "" {
+				return common.NewError("证书与私钥文件必须成对填写")
+			}
+			if _, err := os.Stat(certFile); err != nil {
+				return common.NewError("证书文件不存在: ", certFile)
+			}
+			if _, err := os.Stat(keyFile); err != nil {
+				return common.NewError("私钥文件不存在: ", keyFile)
+			}
+		} else {
+			if content, _ := cert["certificate"].([]interface{}); len(content) == 0 {
+				return common.NewError("TLS 证书内容不能为空")
+			}
+			if content, _ := cert["key"].([]interface{}); len(content) == 0 {
+				return common.NewError("TLS 私钥内容不能为空")
+			}
+		}
+	}
+	return nil
+}
+
 func (s *InboundService) AddInbound(inbound *model.Inbound) error {
+	normalizeInbound(inbound)
+	if err := validateInbound(inbound); err != nil {
+		return err
+	}
 	exist, err := s.checkPortExist(inbound.Port, string(inbound.Protocol), inbound.StreamSettings, 0)
 	if err != nil {
 		return err
 	}
 	if exist {
-		return common.NewError("端口已存在:", inbound.Port)
+		return common.NewError("端口已存在: ", inbound.Port)
 	}
 	db := database.GetDB()
 	return db.Save(inbound).Error
@@ -158,12 +396,16 @@ func (s *InboundService) GetInbound(id int) (*model.Inbound, error) {
 }
 
 func (s *InboundService) UpdateInbound(inbound *model.Inbound) error {
+	normalizeInbound(inbound)
+	if err := validateInbound(inbound); err != nil {
+		return err
+	}
 	exist, err := s.checkPortExist(inbound.Port, string(inbound.Protocol), inbound.StreamSettings, inbound.Id)
 	if err != nil {
 		return err
 	}
 	if exist {
-		return common.NewError("端口已存在:", inbound.Port)
+		return common.NewError("端口已存在: ", inbound.Port)
 	}
 
 	oldInbound, err := s.GetInbound(inbound.Id)
@@ -182,7 +424,12 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) error {
 	oldInbound.Settings = inbound.Settings
 	oldInbound.StreamSettings = inbound.StreamSettings
 	oldInbound.Sniffing = inbound.Sniffing
-	oldInbound.Tag = fmt.Sprintf("inbound-%v", inbound.Port)
+	// Keep the existing tag: xray traffic stats are keyed by tag, and two
+	// inbounds may share a port number (TCP + UDP), so rebuilding the tag from
+	// the port collides with the sibling inbound and breaks its statistics.
+	if oldInbound.Tag == "" {
+		oldInbound.Tag = s.NextTag(inbound.Port)
+	}
 
 	db := database.GetDB()
 	return db.Save(oldInbound).Error

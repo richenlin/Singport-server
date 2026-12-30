@@ -1,112 +1,158 @@
 {{define "form/inbound"}}
-<!-- base -->
-<a-form layout="inline">
-    <a-form-item label='{{ i18n "remark" }}'>
-        <a-input v-model.trim="dbInbound.remark"></a-input>
-    </a-form-item>
-    <a-form-item label='{{ i18n "enable" }}'>
-        <a-switch v-model="dbInbound.enable"></a-switch>
-    </a-form-item>
-    <a-form-item label='{{ i18n "protocol" }}'>
-        <a-select v-model="inbound.protocol" style="width: 160px;">
-            <a-select-option v-for="p in Protocols" :key="p" :value="p">[[ p ]]</a-select-option>
-        </a-select>
-    </a-form-item>
-    <a-form-item>
-        <span slot="label">
-            监听 IP
-            <a-tooltip>
-                <template slot="title">
-                    默认留空即可
-                </template>
-                <a-icon type="question-circle" theme="filled"></a-icon>
-            </a-tooltip>
-        </span>
-        <a-input v-model.trim="inbound.listen"></a-input>
-    </a-form-item>
-    <a-form-item label="端口">
-        <a-input type="number" v-model.number="inbound.port"></a-input>
-    </a-form-item>
-    <a-form-item>
-        <span slot="label">
-            总流量(GB)
-            <a-tooltip>
-                <template slot="title">
-                    0 表示不限制
-                </template>
-                <a-icon type="question-circle" theme="filled"></a-icon>
-            </a-tooltip>
-        </span>
-        <a-input-number v-model="dbInbound.totalGB" :min="0"></a-input-number>
-    </a-form-item>
-    <a-form-item>
-        <span slot="label">
-            到期时间
-            <a-tooltip>
-                <template slot="title">
-                    留空则永不到期
-                </template>
-                <a-icon type="question-circle" theme="filled"></a-icon>
-            </a-tooltip>
-        </span>
-        <a-date-picker :show-time="{ format: 'HH:mm' }" format="YYYY-MM-DD HH:mm"
-                       placeholder="选择到期时间"
-                       v-model="dbInbound._expiryTime" style="width: 300px;"></a-date-picker>
-    </a-form-item>
-</a-form>
+<a-alert v-if="inModal.error" type="error" show-icon :message="inModal.error" style="margin-bottom: 14px"></a-alert>
 
-<!-- vmess settings -->
-<template v-if="inbound.protocol === Protocols.VMESS">
-    {{template "form/vmess"}}
-</template>
+<!-- 快速模板：仅新建时显示 -->
+<div class="form-section" v-if="inModal.isAdd">
+    <div class="form-section-title">
+        <span>快速模板</span>
+        <em>一键填入常用协议组合，再按需微调端口与备注</em>
+    </div>
+    <div class="preset-list">
+        <button type="button" class="preset-btn" v-for="p in presets" :key="p.key"
+                :class="{'is-active': activePreset === p.key}" @click="applyPreset(p)">
+            <b>[[ p.title ]]</b>
+            <em>[[ p.hint ]]</em>
+        </button>
+    </div>
+</div>
 
-<!-- vless settings -->
-<template v-if="inbound.protocol === Protocols.VLESS">
-    {{template "form/vless"}}
-</template>
+<!-- 基础信息 -->
+<div class="form-section">
+    <div class="form-section-title">
+        <span>基础信息</span>
+    </div>
+    <a-form layout="inline">
+        <a-form-item label='{{ i18n "remark" }}'>
+            <a-input v-model.trim="dbInbound.remark" placeholder="例如：日本节点 / 手机专用" style="width: 200px"></a-input>
+        </a-form-item>
+        <a-form-item label='{{ i18n "enable" }}'>
+            <a-switch v-model="dbInbound.enable"></a-switch>
+        </a-form-item>
+        <a-form-item label='{{ i18n "protocol" }}'>
+            <a-select v-model="inbound.protocol" style="width: 150px;" @change="onProtocolChange">
+                <a-select-option v-for="p in Protocols" :key="p" :value="p">[[ p ]]</a-select-option>
+            </a-select>
+        </a-form-item>
+        <a-form-item>
+            <span slot="label">
+                监听 IP
+                <a-tooltip>
+                    <template slot="title">
+                        默认留空即可（监听所有地址）
+                    </template>
+                    <a-icon type="question-circle" theme="filled"></a-icon>
+                </a-tooltip>
+            </span>
+            <a-input v-model.trim="inbound.listen" placeholder="留空" style="width: 130px"></a-input>
+        </a-form-item>
+        <a-form-item label="端口">
+            <a-input type="number" v-model.number="inbound.port" style="width: 100px"></a-input>
+            <a-button size="small" style="margin-left: 6px" @click="randomPort">随机</a-button>
+        </a-form-item>
+        <a-form-item>
+            <span slot="label">
+                总流量(GB)
+                <a-tooltip>
+                    <template slot="title">
+                        0 表示不限制
+                    </template>
+                    <a-icon type="question-circle" theme="filled"></a-icon>
+                </a-tooltip>
+            </span>
+            <a-input-number v-model="dbInbound.totalGB" :min="0"></a-input-number>
+        </a-form-item>
+        <a-form-item>
+            <span slot="label">
+                到期时间
+                <a-tooltip>
+                    <template slot="title">
+                        留空则永不到期
+                    </template>
+                    <a-icon type="question-circle" theme="filled"></a-icon>
+                </a-tooltip>
+            </span>
+            <a-date-picker :show-time="{ format: 'HH:mm' }" format="YYYY-MM-DD HH:mm"
+                           placeholder="选择到期时间"
+                           v-model="dbInbound._expiryTime" style="width: 200px;"></a-date-picker>
+        </a-form-item>
+    </a-form>
+</div>
 
-<!-- trojan settings -->
-<template v-if="inbound.protocol === Protocols.TROJAN">
-    {{template "form/trojan"}}
-</template>
+<!-- 协议参数 -->
+<div class="form-section">
+    <div class="form-section-title">
+        <span>协议参数</span>
+        <em>[[ protocolHint ]]</em>
+    </div>
 
-<!-- shadowsocks -->
-<template v-if="inbound.protocol === Protocols.SHADOWSOCKS">
-    {{template "form/shadowsocks"}}
-</template>
+    <!-- vmess settings -->
+    <template v-if="inbound.protocol === Protocols.VMESS">
+        {{template "form/vmess"}}
+    </template>
 
-<!-- dokodemo-door -->
-<template v-if="inbound.protocol === Protocols.DOKODEMO">
-    {{template "form/dokodemo"}}
-</template>
+    <!-- vless settings -->
+    <template v-if="inbound.protocol === Protocols.VLESS">
+        {{template "form/vless"}}
+    </template>
 
-<!-- socks -->
-<template v-if="inbound.protocol === Protocols.SOCKS">
-    {{template "form/socks"}}
-</template>
+    <!-- trojan settings -->
+    <template v-if="inbound.protocol === Protocols.TROJAN">
+        {{template "form/trojan"}}
+    </template>
 
-<!-- http -->
-<template v-if="inbound.protocol === Protocols.HTTP">
-    {{template "form/http"}}
-</template>
+    <!-- shadowsocks -->
+    <template v-if="inbound.protocol === Protocols.SHADOWSOCKS">
+        {{template "form/shadowsocks"}}
+    </template>
 
-<!-- hysteria2 -->
-<template v-if="inbound.protocol === Protocols.HYSTERIA">
-    {{template "form/hysteria"}}
-</template>
+    <!-- dokodemo-door -->
+    <template v-if="inbound.protocol === Protocols.DOKODEMO">
+        {{template "form/dokodemo"}}
+    </template>
+
+    <!-- socks -->
+    <template v-if="inbound.protocol === Protocols.SOCKS">
+        {{template "form/socks"}}
+    </template>
+
+    <!-- http -->
+    <template v-if="inbound.protocol === Protocols.HTTP">
+        {{template "form/http"}}
+    </template>
+
+    <!-- hysteria2（含自己的证书/SNI 表单） -->
+    <template v-if="inbound.protocol === Protocols.HYSTERIA">
+        {{template "form/hysteria"}}
+    </template>
+</div>
 
 <!-- stream settings -->
-<template v-if="inbound.canEnableStream()">
+<div class="form-section" v-if="inbound.canEnableStream()">
+    <div class="form-section-title">
+        <span>传输与伪装</span>
+    </div>
     {{template "form/streamSettings"}}
-</template>
+</div>
 
 <!-- tls settings -->
-<template v-if="inbound.canEnableTls()">
+<div class="form-section" v-if="inbound.canEnableTls()">
+    <div class="form-section-title">
+        <span>传输安全</span>
+        <em>REALITY 无需证书；TLS 需要证书与私钥</em>
+    </div>
     {{template "form/tlsSettings"}}
-</template>
+</div>
 
 <!-- sniffing -->
-<template v-if="inbound.canSniffing()">
+<div class="form-section" v-if="inbound.canSniffing()">
+    <div class="form-section-title">
+        <span>流量识别</span>
+    </div>
     {{template "form/sniffing"}}
-</template>
+</div>
+
+<p class="form-foot-note">
+    <a-icon type="info-circle"></a-icon>
+    保存后会立即重启 Xray 使配置生效（正在连接的会话会短暂中断）。
+</p>
 {{end}}

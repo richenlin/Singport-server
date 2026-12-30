@@ -98,7 +98,7 @@
                         <a-tooltip title="二维码" v-if="ib.hasLink()">
                             <button class="icon-btn" type="button" @click="showQrcode(ib)"><a-icon type="qrcode"></a-icon></button>
                         </a-tooltip>
-                        <a-tooltip title="编辑" v-if="ib.hasLink()">
+                        <a-tooltip title="编辑">
                             <button class="icon-btn" type="button" @click="openEditInbound(ib)"><a-icon type="edit"></a-icon></button>
                         </a-tooltip>
                         <a-dropdown :trigger="['click']">
@@ -235,7 +235,13 @@
                 });
             },
             openEditInbound(dbInbound) {
-                const inbound = dbInbound.toInbound();
+                let inbound;
+                try {
+                    inbound = dbInbound.toInbound();
+                } catch (e) {
+                    this.$message.error('该入站的配置无法解析为表单，请先查看详细信息');
+                    return;
+                }
                 inModal.show({
                     title: '修改入站',
                     okText: '修改',
@@ -264,7 +270,7 @@
                     streamSettings: inbound.stream.toString(),
                     sniffing: inbound.canSniffing() ? inbound.sniffing.toString() : '{}',
                 };
-                await this.submit('/xui/inbound/add', data, inModal);
+                await this.submit('/xui/inbound/add', data, inModal, true);
             },
             async updateInbound(inbound, dbInbound) {
                 const data = {
@@ -282,7 +288,7 @@
                     streamSettings: inbound.stream.toString(),
                     sniffing: inbound.canSniffing() ? inbound.sniffing.toString() : '{}',
                 };
-                await this.submit(`/xui/inbound/update/${dbInbound.id}`, data, inModal);
+                await this.submit(`/xui/inbound/update/${dbInbound.id}`, data, inModal, true);
             },
             resetTraffic(dbInbound) {
                 this.$confirm({
@@ -334,12 +340,21 @@
                 }
             },
             switchEnable(dbInbound) {
-                this.submit(`/xui/inbound/update/${dbInbound.id}`, dbInbound);
+                this.submit(`/xui/inbound/update/${dbInbound.id}`, dbInbound, null, true);
             },
-            async submit(url, data, modal) {
+            async submit(url, data, modal, apply = false) {
                 const msg = await HttpUtil.postWithModal(url, data, modal);
                 if (msg.success) {
                     await this.getDBInbounds();
+                    if (apply) {
+                        // 立即重启 xray 让配置生效，不用等 10 秒轮询
+                        const applied = await HttpUtil.post('/xui/inbound/apply');
+                        if (applied.success) {
+                            this.$message.success('配置已生效');
+                        } else {
+                            this.$message.warning('配置已保存，但应用失败：' + (applied.msg || '请查看面板日志'));
+                        }
+                    }
                 }
             },
             protoLabel(protocol) {

@@ -34,6 +34,8 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.POST("/add", a.addInbound)
 	g.POST("/del/:id", a.delInbound)
 	g.POST("/update/:id", a.updateInbound)
+	g.POST("/certs", a.getCerts)
+	g.POST("/apply", a.applyConfig)
 }
 
 func (a *InboundController) startTask() {
@@ -118,6 +120,21 @@ func (a *InboundController) delInbound(c *gin.Context) {
 	if err == nil {
 		a.xrayService.SetToNeedRestart()
 	}
+}
+
+// getCerts returns the TLS material available to inbound settings so the form
+// can offer a picker instead of asking the operator to guess file paths.
+func (a *InboundController) getCerts(c *gin.Context) {
+	certs, keys := service.ListCertFiles()
+	jsonObj(c, gin.H{"certs": certs, "keys": keys}, nil)
+}
+
+// applyConfig restarts xray right away instead of waiting for the 10 second
+// polling job, so saving an inbound gives immediate feedback.
+func (a *InboundController) applyConfig(c *gin.Context) {
+	_ = a.xrayService.IsNeedRestartAndSetFalse()
+	err := a.xrayService.RestartXray(false)
+	jsonObj(c, nil, err)
 }
 
 func (a *InboundController) updateInbound(c *gin.Context) {

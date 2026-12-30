@@ -1,11 +1,18 @@
 {{define "form/hysteria"}}
 <a-form layout="inline">
     <a-form-item label="认证密码">
-        <a-input v-model.trim="inbound.settings.clients[0].auth" style="width: 320px"></a-input>
+        <a-input v-model.trim="inbound.settings.clients[0].auth" style="width: 300px"
+                 @input="syncHysteriaAuth" placeholder="客户端连接密码（必填）"></a-input>
+    </a-form-item>
+    <a-form-item>
+        <a-button size="small" @click="regenerateHysteriaAuth">重新生成</a-button>
     </a-form-item>
     <a-form-item label="备注(email)">
-        <a-input v-model.trim="inbound.settings.clients[0].email" style="width: 160px"></a-input>
+        <a-input v-model.trim="inbound.settings.clients[0].email" style="width: 130px"></a-input>
     </a-form-item>
+</a-form>
+
+<a-form layout="inline">
     <a-form-item>
         <span slot="label">
             UDP 空闲超时(秒)
@@ -16,22 +23,57 @@
         </span>
         <a-input-number v-model.number="inbound.stream.hysteria.udpIdleTimeout" :min="2" :max="600"></a-input-number>
     </a-form-item>
-</a-form>
-
-<a-form layout="inline">
     <a-form-item label="伪装类型">
-        <a-select v-model="inbound.stream.hysteria.masqueradeType" style="width: 140px">
+        <a-select v-model="inbound.stream.hysteria.masqueradeType" style="width: 130px">
             <a-select-option value="string">string</a-select-option>
             <a-select-option value="file">file</a-select-option>
             <a-select-option value="url">url</a-select-option>
         </a-select>
     </a-form-item>
-    <a-form-item label="伪装内容/路径/URL" style="flex: 1">
-        <a-input v-model.trim="inbound.stream.hysteria.masqueradeContent"></a-input>
+    <a-form-item v-if="inbound.stream.hysteria.masqueradeType === 'string'" label="伪装内容">
+        <a-input v-model.trim="inbound.stream.hysteria.masqueradeContent" style="width: 360px"></a-input>
+    </a-form-item>
+    <a-form-item v-else-if="inbound.stream.hysteria.masqueradeType === 'file'" label="伪装文件">
+        <a-input v-model.trim="inbound.stream.hysteria.masqueradeFile"
+                 placeholder="/etc/x-ui/www/index.html" style="width: 360px"></a-input>
+    </a-form-item>
+    <a-form-item v-else label="伪装 URL">
+        <a-input v-model.trim="inbound.stream.hysteria.masqueradeUrl"
+                 placeholder="https://example.com/" style="width: 360px"></a-input>
     </a-form-item>
 </a-form>
 
-<a-alert type="info" show-icon style="margin-top: 8px"
-         message="Hysteria2 基于 QUIC，使用 hysteria 传输 + TLS(h3)，证书默认取容器内 /certs/fullchain.pem 与 /certs/privkey.pem。">
-</a-alert>
+<a-form layout="inline">
+    <a-form-item label="SNI(域名)">
+        <a-input v-model.trim="inbound.stream.tls.server" placeholder="panel.example.com"
+                 style="width: 260px"></a-input>
+    </a-form-item>
+    <a-form-item label="ALPN">
+        <a-input v-model.trim="inbound.stream.tls.alpn" placeholder="h3" style="width: 120px"></a-input>
+    </a-form-item>
+</a-form>
+
+<a-form layout="inline">
+    <a-form-item label="证书文件" style="flex: 1; min-width: 340px">
+        <a-input v-model.trim="inbound.stream.tls.certs[0].certFile" list="xui-cert-file-list"
+                 placeholder="/etc/x-ui/certs/fullchain.pem"></a-input>
+    </a-form-item>
+    <a-form-item label="私钥文件" style="flex: 1; min-width: 300px">
+        <a-input v-model.trim="inbound.stream.tls.certs[0].keyFile" list="xui-key-file-list"
+                 placeholder="/etc/x-ui/certs/privkey.pem"></a-input>
+    </a-form-item>
+</a-form>
+<datalist id="xui-cert-file-list">
+    <option v-for="c in certOptions" :key="c.path" :value="c.path">[[ c.name ]]</option>
+</datalist>
+<datalist id="xui-key-file-list">
+    <option v-for="k in keyOptions" :key="k.path" :value="k.path">[[ k.name ]]</option>
+</datalist>
+
+<a-alert v-if="certSelfSigned" type="warning" show-icon style="margin-top: 10px"
+         message="当前证书是自签证书：客户端需要跳过证书校验，面板生成的链接会自动带上 insecure=1。"></a-alert>
+<a-alert v-else-if="selectedCertInfo" type="success" show-icon style="margin-top: 10px"
+         :message="'证书有效：' + selectedCertInfo.name + (selectedCertInfo.notAfter ? '，到期 ' + selectedCertInfo.notAfter : '')"></a-alert>
+<a-alert v-else type="info" show-icon style="margin-top: 10px"
+         message="Hysteria2 基于 QUIC：UDP 端口 + TLS1.3 + ALPN h3。证书从 /etc/x-ui/certs 或 /certs 中选取，也可手动填路径；记得放行 UDP 端口。"></a-alert>
 {{end}}

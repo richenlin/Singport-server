@@ -75,6 +75,16 @@
         <p>密码: <a-tag color="green">[[ inbound.password ]]</a-tag></p>
     </template>
 
+    <template v-if="dbInbound.protocol === 'hysteria2' || dbInbound.protocol === 'hysteria'">
+        <p>认证密码: <a-tag color="green">[[ inbound.settings.clients[0].auth ]]</a-tag></p>
+        <p>传输: <a-tag color="green">hysteria (QUIC / UDP)</a-tag></p>
+        <p>SNI: <a-tag :color="inbound.stream.tls.server ? 'green' : 'orange'">[[ inbound.stream.tls.server || '未设置' ]]</a-tag></p>
+        <p>ALPN: <a-tag color="green">[[ inbound.stream.tls.alpn ]]</a-tag></p>
+        <p>证书: <a-tag color="green">[[ inbound.stream.tls.certs[0].certFile || '内联内容' ]]</a-tag></p>
+        <p>私钥: <a-tag color="green">[[ inbound.stream.tls.certs[0].keyFile || '内联内容' ]]</a-tag></p>
+        <p>伪装: <a-tag color="green">[[ inbound.stream.hysteria.masqueradeType ]]</a-tag></p>
+    </template>
+
     <template v-if="dbInbound.isVMess || dbInbound.isVLess || dbInbound.isTrojan || dbInbound.isSS">
         {{template "inboundInfoStream"}}
     </template>

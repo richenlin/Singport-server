@@ -9,9 +9,10 @@ ENV GOFLAGS=-mod=mod
 
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-RUN go build -trimpath -ldflags="-s -w" -o /out/x-ui main.go
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -ldflags="-s -w" -o /out/x-ui main.go
 
 # ---------- runtime ----------
 FROM debian:bookworm-slim

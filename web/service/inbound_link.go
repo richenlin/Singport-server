@@ -48,13 +48,19 @@ type inboundSettings struct {
 	Version    int           `json:"version"`
 }
 
+type inboundTLSSettings struct {
+	ServerName   string   `json:"serverName"`
+	ALPN         []string `json:"alpn"`
+	Certificates []struct {
+		CertificateFile string `json:"certificateFile"`
+		KeyFile         string `json:"keyFile"`
+	} `json:"certificates"`
+}
+
 type streamSettings struct {
-	Network         string `json:"network"`
-	Security        string `json:"security"`
-	TLSSettings     *struct {
-		ServerName string   `json:"serverName"`
-		ALPN       []string `json:"alpn"`
-	} `json:"tlsSettings"`
+	Network         string              `json:"network"`
+	Security        string              `json:"security"`
+	TLSSettings     *inboundTLSSettings `json:"tlsSettings"`
 	RealitySettings *struct {
 		ServerNames []string `json:"serverNames"`
 		PrivateKey  string   `json:"privateKey"`
@@ -198,7 +204,15 @@ func buildInboundLink(inbound *model.Inbound, host string) *InboundLink {
 		if ss.TLSSettings != nil && ss.TLSSettings.ServerName != "" {
 			q.Set("sni", ss.TLSSettings.ServerName)
 		}
-		q.Set("insecure", "0")
+		// A self-signed certificate cannot pass client verification, so the
+		// share link has to carry insecure=1 or every import fails with
+		// "x509: certificate signed by unknown authority".
+		insecure := "0"
+		if ss.TLSSettings != nil && len(ss.TLSSettings.Certificates) > 0 &&
+			certFileSelfSigned(ss.TLSSettings.Certificates[0].CertificateFile) {
+			insecure = "1"
+		}
+		q.Set("insecure", insecure)
 		link.Link = fmt.Sprintf("hysteria2://%s@%s/?%s#%s", auth, address, q.Encode(),
 			url.QueryEscape(inbound.Remark))
 	default:

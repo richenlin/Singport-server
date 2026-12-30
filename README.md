@@ -41,8 +41,9 @@
 | --- | --- |
 | 视觉 | 深色主题（`web/assets/css/theme.css`），字体自托管（IBM Plex Sans / Plex Mono / Saira Semi Condensed），不依赖外部 CDN |
 | 表单 | 按协议能力动态收敛：开启 REALITY 强制 `network=tcp`，流控只保留 `xtls-rprx-vision`，ALPN 统一归一化后再下发 |
+| 入站创建 | 新建弹窗顶部提供快速模板（VLESS+REALITY / VLESS+TLS+Vision / Hysteria2 / Trojan+TLS / VMess+WS+TLS / Shadowsocks）；Hysteria2 有完整表单（认证密码、伪装、SNI、证书选择）；证书列表由 `/xui/inbound/certs` 从 `/etc/x-ui/certs` 与 `/certs` 自动扫描并标注自签/到期日；前后端双重校验给出可读错误；保存后调 `/xui/inbound/apply` 立即重启 Xray 并反馈结果 |
 | 密钥 | REALITY 密钥对与 VLESS Encryption 密钥对的生成器内置于入站弹窗，生成结果直接写回当前表单 |
-| 兼容 | 缺少表单模型的入站（如 `hysteria2`）降级为原始 JSON 编辑，保存不会丢字段 |
+| 兼容 | 缺少表单模型的入站降级为原始 JSON 编辑，保存不会丢字段；列表的编辑按钮对所有协议开放 |
 | 缓存 | 静态资源 URL 携带构建指纹，发版后不会命中旧 JS/CSS |
 | 适配 | 侧边栏在窄屏折叠为抽屉，表格与表单在手机上不横向溢出 |
 
