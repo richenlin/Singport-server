@@ -3,11 +3,11 @@ package controller
 import (
 	"errors"
 	"github.com/gin-gonic/gin"
+	"singport-server/database/model"
+	"singport-server/web/entity"
+	"singport-server/web/service"
+	"singport-server/web/session"
 	"time"
-	"x-ui/database/model"
-	"x-ui/web/entity"
-	"x-ui/web/service"
-	"x-ui/web/session"
 )
 
 type updateUserForm struct {

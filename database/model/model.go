@@ -1,11 +1,5 @@
 package model
 
-import (
-	"fmt"
-	"x-ui/util/json_util"
-	"x-ui/xray"
-)
-
 type Protocol string
 
 const (
@@ -41,27 +35,6 @@ type Inbound struct {
 	StreamSettings string   `json:"streamSettings" form:"streamSettings"`
 	Tag            string   `json:"tag" form:"tag" gorm:"unique"`
 	Sniffing       string   `json:"sniffing" form:"sniffing"`
-}
-
-func (i *Inbound) GenXrayInboundConfig() *xray.InboundConfig {
-	listen := i.Listen
-	if listen != "" {
-		listen = fmt.Sprintf("\"%v\"", listen)
-	}
-	// The panel speaks "hysteria2" (friendly name), the core expects "hysteria".
-	protocol := string(i.Protocol)
-	if protocol == "hysteria2" {
-		protocol = "hysteria"
-	}
-	return &xray.InboundConfig{
-		Listen:         json_util.RawMessage(listen),
-		Port:           i.Port,
-		Protocol:       protocol,
-		Settings:       json_util.RawMessage(i.Settings),
-		StreamSettings: json_util.RawMessage(i.StreamSettings),
-		Tag:            i.Tag,
-		Sniffing:       json_util.RawMessage(i.Sniffing),
-	}
 }
 
 type Setting struct {

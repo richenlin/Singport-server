@@ -8,9 +8,9 @@ set -Eeuo pipefail
 
 : "${GITHUB_TOKEN:?需要 GITHUB_TOKEN（repo 权限的 PAT）}"
 : "${GITHUB_OWNER:?需要 GITHUB_OWNER（用户名或组织）}"
-REPO="${REPO:-x-ui-control-plane}"
+REPO="${REPO:-Singport-server}"
 PRIVATE="${PRIVATE:-1}"
-DESCRIPTION="${DESCRIPTION:-x-ui control plane: hardened panel + VLESS Vision/REALITY/Hysteria2, dockerized}"
+DESCRIPTION="${DESCRIPTION:-Singport-server: sing-box powered proxy control plane, dockerized}"
 BRANCH="${BRANCH:-main}"
 
 api() { curl -sS -H "Authorization: Bearer ${GITHUB_TOKEN}" \
@@ -31,8 +31,8 @@ fi
 
 # 2) 推送当前目录（默认分支 main）
 git rev-parse --git-dir >/dev/null 2>&1 || { git init -q; git checkout -q -b "$BRANCH"; }
-git add -A && { git diff --cached --quiet || git -c user.name="${GIT_AUTHOR_NAME:-x-ui}" \
-    -c user.email="${GIT_AUTHOR_EMAIL:-x-ui@users.noreply.github.com}" commit -qm "chore: sync"; }
+git add -A && { git diff --cached --quiet || git -c user.name="${GIT_AUTHOR_NAME:-singport-server}" \
+    -c user.email="${GIT_AUTHOR_EMAIL:-singport-server@users.noreply.github.com}" commit -qm "chore: sync"; }
 echo "[+] 推送到 ${GITHUB_OWNER}/${REPO}:${BRANCH}"
 git push --quiet "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_OWNER}/${REPO}.git" "HEAD:${BRANCH}"
 git remote remove origin 2>/dev/null || true

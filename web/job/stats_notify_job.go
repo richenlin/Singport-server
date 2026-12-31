@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"x-ui/logger"
-	"x-ui/util/common"
-	"x-ui/web/service"
+	"singport-server/logger"
+	"singport-server/util/common"
+	"singport-server/web/service"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
@@ -29,7 +29,7 @@ var (
 
 type StatsNotifyJob struct {
 	enable         bool
-	xrayService    service.XrayService
+	coreService    service.CoreService
 	inboundService service.InboundService
 	settingService service.SettingService
 }
@@ -73,9 +73,9 @@ func (j *StatsNotifyJob) SendMsgToTgbot(msg string) {
 	bot.Send(info)
 }
 
-//Here run is a interface method of Job interface
+// Here run is a interface method of Job interface
 func (j *StatsNotifyJob) Run() {
-	if !j.xrayService.IsXrayRunning() {
+	if !j.coreService.IsCoreRunning() {
 		return
 	}
 	var info string

@@ -11,9 +11,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
-	"x-ui/database"
-	"x-ui/database/model"
-	"x-ui/logger"
+	"singport-server/database"
+	"singport-server/database/model"
+	"singport-server/logger"
 )
 
 const (

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Provision x-ui inbounds:
+"""Provision Singport-server inbounds:
 
   1. VLESS + TLS + XTLS Vision                (TCP  VISION_PORT,  default 8443)
   2. VLESS + REALITY + Vision + VLESS Encryption (TCP REALITY_PORT, default 3389)
@@ -20,7 +20,7 @@ Environment:
   PQ                                          1 = enable VLESS Encryption (default), 0 = off
   ENDPOINT                                    host used in the client links
   INSECURE                                    1 = links use allowInsecure/insecure
-  XUI_DB                                      database path (/etc/x-ui/x-ui.db)
+  SINGPORT_DB                                      database path (/etc/singport-server/singport-server.db)
 """
 
 import base64
@@ -33,8 +33,8 @@ import subprocess
 import sys
 import uuid as uuidlib
 
-DB = os.environ.get("XUI_DB", "/etc/x-ui/x-ui.db")
-XRAY = os.environ.get("XRAY_BIN", "/usr/local/x-ui/bin/xray-linux-amd64")
+DB = os.environ.get("SINGPORT_DB", "/etc/singport-server/singport-server.db")
+XRAY = os.environ.get("XRAY_BIN", "/usr/local/singport-server/bin/xray-linux-amd64")
 SNIFFING = json.dumps({"enabled": True, "destOverride": ["http", "tls"]}, indent=2)
 
 
@@ -124,8 +124,8 @@ def main():
     endpoint = env("ENDPOINT", domain)
     tls = bool(domain) and os.path.exists(cert) and os.path.exists(key)
     insecure = env("INSECURE", "0") == "1" or not tls
-    # VLESS Encryption (ML-KEM-768) is an Xray-only extension; the panel now
-    # runs sing-box as its core, which has no support for it, so keep it off.
+    # VLESS Encryption (ML-KEM-768) is not supported by the sing-box kernel, so
+    # keep it off regardless of the PQ environment variable.
     pq = env("PQ", "0") == "1"
     # Hysteria2 terminates TLS itself and therefore needs a certificate; on an
     # IP-only / REALITY-only host set HY2_ENABLE=0 to skip the inbound entirely.
@@ -150,7 +150,7 @@ def main():
             "link": (f"vless://{uuid_v}@{endpoint}:{vision_port}"
                      f"?encryption=none&security=tls&sni={domain}&alpn=http%2F1.1"
                      f"&flow=xtls-rprx-vision&type=tcp"
-                     + ("&allowInsecure=1" if insecure else "") + "#x-ui-vision")})
+                     + ("&allowInsecure=1" if insecure else "") + "#singport-vision")})
 
     # ---------- 2. VLESS + REALITY (+ Vision) (+ VLESS Encryption) ----------
     priv = env("REALITY_PRIVATE_KEY")
@@ -184,7 +184,7 @@ def main():
         "port": reality_port, "uuid": uuid_r, "publicKey": pub, "shortId": sid, "sni": sni0,
         "link": (f"vless://{uuid_r}@{endpoint}:{reality_port}"
                  f"?encryption={er if pq else 'none'}&security=reality&sni={sni0}"
-                 f"&fp=chrome&pbk={pub}&sid={sid}&flow=xtls-rprx-vision&type=tcp#x-ui-reality"
+                 f"&fp=chrome&pbk={pub}&sid={sid}&flow=xtls-rprx-vision&type=tcp#singport-reality"
                  + ("-pq" if pq else ""))})
     if pq:
         summary["vlessenc"] = {"decryption": dec, "encryption": er}
@@ -211,7 +211,7 @@ def main():
         summary["inbounds"].append({
             "tag": "inbound-hysteria2", "protocol": "hysteria2", "port": hy2_port, "auth": auth,
             "link": (f"hysteria2://{auth}@{endpoint}:{hy2_port}"
-                     f"?sni={domain or sni0}&insecure={'1' if insecure else '0'}#x-ui-hysteria2")})
+                     f"?sni={domain or sni0}&insecure={'1' if insecure else '0'}#singport-hysteria2")})
 
     con.commit()
 

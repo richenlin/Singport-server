@@ -42,7 +42,7 @@ func Hash(plain string) (string, error) {
 }
 
 // Verify checks plain against stored. stored may be a bcrypt hash or a legacy
-// plain-text password (as written by old versions of x-ui).
+// plain-text password (as written by legacy versions).
 // The second return value reports whether a legacy plain-text password matched,
 // so the caller can transparently upgrade it to a hash.
 func Verify(stored string, plain string) (ok bool, legacy bool) {
@@ -67,7 +67,7 @@ func Verify(stored string, plain string) (ok bool, legacy bool) {
 // attacker cannot distinguish "unknown user" from "wrong password" by timing.
 func DummyCheck(plain string) {
 	dummyOnce.Do(func() {
-		dummyHash, _ = bcrypt.GenerateFromPassword([]byte("x-ui-timing-equalizer"), Cost)
+		dummyHash, _ = bcrypt.GenerateFromPassword([]byte("singport-server-timing-equalizer"), Cost)
 	})
 	if len(plain) > maxPasswordLen {
 		plain = plain[:maxPasswordLen]

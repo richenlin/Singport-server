@@ -1,4 +1,4 @@
-module x-ui
+module singport-server
 
 go 1.16
 

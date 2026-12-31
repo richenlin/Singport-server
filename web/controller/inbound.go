@@ -4,17 +4,17 @@ import (
 	"net"
 
 	"github.com/gin-gonic/gin"
+	"singport-server/database/model"
+	"singport-server/logger"
+	"singport-server/web/global"
+	"singport-server/web/service"
+	"singport-server/web/session"
 	"strconv"
-	"x-ui/database/model"
-	"x-ui/logger"
-	"x-ui/web/global"
-	"x-ui/web/service"
-	"x-ui/web/session"
 )
 
 type InboundController struct {
 	inboundService service.InboundService
-	xrayService    service.XrayService
+	coreService    service.CoreService
 }
 
 func NewInboundController(g *gin.RouterGroup) *InboundController {
@@ -43,10 +43,10 @@ func (a *InboundController) startTask() {
 	webServer := global.GetWebServer()
 	c := webServer.GetCron()
 	c.AddFunc("@every 10s", func() {
-		if a.xrayService.IsNeedRestartAndSetFalse() {
-			err := a.xrayService.RestartXray(false)
+		if a.coreService.IsNeedRestartAndSetFalse() {
+			err := a.coreService.RestartCore(false)
 			if err != nil {
-				logger.Error("restart xray failed:", err)
+				logger.Error("restart core failed:", err)
 			}
 		}
 	})
@@ -77,7 +77,7 @@ func (a *InboundController) resetTraffic(c *gin.Context) {
 	id := getUriId(c)
 	err := a.inboundService.ResetTraffic(int(id))
 	if err == nil {
-		a.xrayService.SetToNeedRestart()
+		a.coreService.SetToNeedRestart()
 	}
 	jsonMsg(c, "重置流量", err)
 }
@@ -106,7 +106,7 @@ func (a *InboundController) addInbound(c *gin.Context) {
 	err = a.inboundService.AddInbound(inbound)
 	jsonMsg(c, "添加", err)
 	if err == nil {
-		a.xrayService.SetToNeedRestart()
+		a.coreService.SetToNeedRestart()
 	}
 }
 
@@ -119,7 +119,7 @@ func (a *InboundController) delInbound(c *gin.Context) {
 	err = a.inboundService.DelInbound(id)
 	jsonMsg(c, "删除", err)
 	if err == nil {
-		a.xrayService.SetToNeedRestart()
+		a.coreService.SetToNeedRestart()
 	}
 }
 
@@ -142,11 +142,11 @@ func (a *InboundController) singboxConfig(c *gin.Context) {
 	jsonObj(c, export, err)
 }
 
-// applyConfig restarts xray right away instead of waiting for the 10 second
+// applyConfig restarts the core right away instead of waiting for the 10 second
 // polling job, so saving an inbound gives immediate feedback.
 func (a *InboundController) applyConfig(c *gin.Context) {
-	_ = a.xrayService.IsNeedRestartAndSetFalse()
-	err := a.xrayService.RestartXray(false)
+	_ = a.coreService.IsNeedRestartAndSetFalse()
+	err := a.coreService.RestartCore(false)
 	jsonObj(c, nil, err)
 }
 
@@ -167,6 +167,6 @@ func (a *InboundController) updateInbound(c *gin.Context) {
 	err = a.inboundService.UpdateInbound(inbound)
 	jsonMsg(c, "修改", err)
 	if err == nil {
-		a.xrayService.SetToNeedRestart()
+		a.coreService.SetToNeedRestart()
 	}
 }

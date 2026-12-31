@@ -5,12 +5,12 @@ import (
 	"strconv"
 	"time"
 
-	"x-ui/logger"
-	"x-ui/web/entity"
-	"x-ui/web/guard"
-	"x-ui/web/job"
-	"x-ui/web/service"
-	"x-ui/web/session"
+	"singport-server/logger"
+	"singport-server/web/entity"
+	"singport-server/web/guard"
+	"singport-server/web/job"
+	"singport-server/web/service"
+	"singport-server/web/session"
 
 	"github.com/gin-gonic/gin"
 )
@@ -40,7 +40,7 @@ func (a *IndexController) initRouter(g *gin.RouterGroup) {
 
 func (a *IndexController) index(c *gin.Context) {
 	if session.IsLogin(c) {
-		c.Redirect(http.StatusTemporaryRedirect, "xui/")
+		c.Redirect(http.StatusTemporaryRedirect, "singport/")
 		return
 	}
 	html(c, "login.html", "登录", nil)

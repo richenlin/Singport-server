@@ -16,16 +16,16 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Build image
-        run: docker build -t x-ui:${GITHUB_REF_NAME:-dev} .
+        run: docker build -t singport-server:${GITHUB_REF_NAME:-dev} .
 
       - name: Verify core
-        run: docker run --rm x-ui:${GITHUB_REF_NAME:-dev} ./bin/xray-linux-amd64 -version
+        run: docker run --rm singport-server:${GITHUB_REF_NAME:-dev} ./bin/sing-box version
 
       - name: Build migration bundle
         run: |
           mkdir -p dist
-          docker save x-ui:${GITHUB_REF_NAME:-dev} | gzip -1 > dist/x-ui-image.tar.gz
-          tar czf dist/x-ui-src.tar.gz --exclude=./dist --exclude=./.git .
+          docker save singport-server:${GITHUB_REF_NAME:-dev} | gzip -1 > dist/singport-server-image.tar.gz
+          tar czf dist/singport-server-src.tar.gz --exclude=./dist --exclude=./.git .
           cp install.sh compose.yaml README.md docs/DEPLOY.md dist/
           (cd dist && sha256sum * > SHA256SUMS && ls -lh)
 

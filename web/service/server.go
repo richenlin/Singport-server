@@ -10,8 +10,8 @@ import (
 	"github.com/shirou/gopsutil/mem"
 	"github.com/shirou/gopsutil/net"
 
-	"x-ui/logger"
-	"x-ui/util/sys"
+	"singport-server/logger"
+	"singport-server/util/sys"
 )
 
 type ProcessState string
@@ -37,11 +37,11 @@ type Status struct {
 		Current uint64 `json:"current"`
 		Total   uint64 `json:"total"`
 	} `json:"disk"`
-	Xray struct {
+	Core struct {
 		State    ProcessState `json:"state"`
 		ErrorMsg string       `json:"errorMsg"`
 		Version  string       `json:"version"`
-	} `json:"xray"`
+	} `json:"core"`
 	Uptime   uint64    `json:"uptime"`
 	Loads    []float64 `json:"loads"`
 	TcpCount int       `json:"tcpCount"`
@@ -56,9 +56,8 @@ type Status struct {
 	} `json:"netTraffic"`
 }
 
-
 type ServerService struct {
-	xrayService XrayService
+	coreService CoreService
 }
 
 func (s *ServerService) GetStatus(lastStatus *Status) *Status {
@@ -142,22 +141,19 @@ func (s *ServerService) GetStatus(lastStatus *Status) *Status {
 		logger.Warning("get udp connections failed:", err)
 	}
 
-	if s.xrayService.IsXrayRunning() {
-		status.Xray.State = Running
-		status.Xray.ErrorMsg = ""
+	if s.coreService.IsCoreRunning() {
+		status.Core.State = Running
+		status.Core.ErrorMsg = ""
 	} else {
-		err := s.xrayService.GetXrayErr()
+		err := s.coreService.GetCoreErr()
 		if err != nil {
-			status.Xray.State = Error
+			status.Core.State = Error
 		} else {
-			status.Xray.State = Stop
+			status.Core.State = Stop
 		}
-		status.Xray.ErrorMsg = s.xrayService.GetXrayResult()
+		status.Core.ErrorMsg = s.coreService.GetCoreResult()
 	}
-	status.Xray.Version = s.xrayService.GetXrayVersion()
+	status.Core.Version = s.coreService.GetCoreVersion()
 
 	return status
 }
-
-
-

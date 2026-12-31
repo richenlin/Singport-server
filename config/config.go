@@ -34,7 +34,7 @@ func GetLogLevel() LogLevel {
 	if IsDebug() {
 		return Debug
 	}
-	logLevel := os.Getenv("XUI_LOG_LEVEL")
+	logLevel := os.Getenv("SINGPORT_LOG_LEVEL")
 	if logLevel == "" {
 		return Info
 	}
@@ -42,7 +42,7 @@ func GetLogLevel() LogLevel {
 }
 
 func IsDebug() bool {
-	return os.Getenv("XUI_DEBUG") == "true"
+	return os.Getenv("SINGPORT_DEBUG") == "true"
 }
 
 // TrustProxy reports whether the panel is behind a trusted reverse proxy. When
@@ -50,13 +50,13 @@ func IsDebug() bool {
 // (needed for correct rate limiting). Keep it disabled when the panel is exposed
 // directly, otherwise clients could spoof their address.
 func TrustProxy() bool {
-	return os.Getenv("XUI_TRUST_PROXY") == "true"
+	return os.Getenv("SINGPORT_TRUST_PROXY") == "true"
 }
 
 // CookieSecure reports whether session cookies should carry the Secure flag.
 // Defaults to true only when the panel itself terminates TLS.
 func CookieSecure() bool {
-	if v := os.Getenv("XUI_COOKIE_SECURE"); v != "" {
+	if v := os.Getenv("SINGPORT_COOKIE_SECURE"); v != "" {
 		return v == "true"
 	}
 	return false

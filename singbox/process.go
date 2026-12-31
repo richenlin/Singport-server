@@ -12,11 +12,10 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"singport-server/util/common"
 	"strconv"
 	"strings"
 	"time"
-	"x-ui/util/common"
-	"x-ui/xray"
 
 	"github.com/Workiva/go-datastructures/queue"
 	statsservice "github.com/xtls/xray-core/app/stats/command"
@@ -221,8 +220,8 @@ func (p *process) Stop() error {
 
 // GetTraffic queries the v2ray stats gRPC service exposed by sing-box
 // (experimental.v2ray_api.stats). Stat names follow the V2Ray convention
-// inbound>>>tag>>>traffic>>>uplink/downlink, same as the old Xray core.
-func (p *process) GetTraffic(reset bool) ([]*xray.Traffic, error) {
+// inbound>>>tag>>>traffic>>>uplink/downlink, the standard V2Ray stat naming.
+func (p *process) GetTraffic(reset bool) ([]*Traffic, error) {
 	if p.apiPort == 0 {
 		return nil, common.NewError("sing-box api port wrong:", p.apiPort)
 	}
@@ -246,8 +245,8 @@ func (p *process) GetTraffic(reset bool) ([]*xray.Traffic, error) {
 	if err != nil {
 		return nil, err
 	}
-	tagTrafficMap := map[string]*xray.Traffic{}
-	traffics := make([]*xray.Traffic, 0)
+	tagTrafficMap := map[string]*Traffic{}
+	traffics := make([]*Traffic, 0)
 	for _, stat := range resp.GetStat() {
 		matches := trafficRegex.FindStringSubmatch(stat.Name)
 		if len(matches) < 4 {
@@ -261,7 +260,7 @@ func (p *process) GetTraffic(reset bool) ([]*xray.Traffic, error) {
 		}
 		traffic, ok := tagTrafficMap[tag]
 		if !ok {
-			traffic = &xray.Traffic{
+			traffic = &Traffic{
 				IsInbound: isInbound,
 				Tag:       tag,
 			}

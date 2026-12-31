@@ -5,23 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"singport-server/database"
+	"singport-server/database/model"
+	"singport-server/logger"
+	"singport-server/util/common"
+	"singport-server/util/random"
+	"singport-server/util/reflect_util"
+	"singport-server/web/entity"
 	"strconv"
 	"strings"
 	"time"
-	"x-ui/database"
-	"x-ui/database/model"
-	"x-ui/logger"
-	"x-ui/util/common"
-	"x-ui/util/random"
-	"x-ui/util/reflect_util"
-	"x-ui/web/entity"
 )
 
 //go:embed config.json
-var xrayTemplateConfig string
+var coreTemplateConfig string
 
 var defaultValueMap = map[string]string{
-	"xrayTemplateConfig": xrayTemplateConfig,
+	"coreTemplateConfig": coreTemplateConfig,
 	"webListen":          "",
 	"webPort":            "54321",
 	"webCertFile":        "",
@@ -186,8 +186,8 @@ func (s *SettingService) setInt(key string, value int) error {
 	return s.setString(key, strconv.Itoa(value))
 }
 
-func (s *SettingService) GetXrayConfigTemplate() (string, error) {
-	return s.getString("xrayTemplateConfig")
+func (s *SettingService) GetCoreTemplateConfig() (string, error) {
+	return s.getString("coreTemplateConfig")
 }
 
 func (s *SettingService) GetListen() (string, error) {

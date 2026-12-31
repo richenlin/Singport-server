@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"x-ui/database/model"
+	"singport-server/database/model"
 )
 
 // SingBoxExport is a ready-to-use sing-box client configuration generated from
@@ -47,7 +47,7 @@ func BuildSingBoxExport(inbound *model.Inbound, host string) (*SingBoxExport, er
 	protocol := string(inbound.Protocol)
 	network := orDefault(ss.Network, "tcp")
 	security := orDefault(ss.Security, "none")
-	tag := fmt.Sprintf("x-ui-%d", inbound.Id)
+	tag := fmt.Sprintf("singport-%d", inbound.Id)
 
 	var outbounds []map[string]interface{}
 	primary := map[string]interface{}{

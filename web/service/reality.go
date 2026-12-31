@@ -8,16 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 
-	"x-ui/database"
-	"x-ui/database/model"
-	"x-ui/logger"
+	"singport-server/database"
+	"singport-server/database/model"
+	"singport-server/logger"
 )
 
 // RealityService manages REALITY key material: it powers both the inbound form
 // and the key rotation panel, so the deployment no longer depends on the
 // provisioning script once installed.
 type RealityService struct {
-	xrayService XrayService
+	coreService CoreService
 }
 
 type RealityKeyPair struct {
@@ -151,9 +151,9 @@ func (s *RealityService) Rotate(id int) ([]*RealityInbound, error) {
 		return nil, errors.New("该入站未启用 REALITY")
 	}
 	if rotated > 0 {
-		if err := s.xrayService.RestartXray(false); err != nil {
-			logger.Warning("restart xray after REALITY rotation failed:", err)
-			s.xrayService.SetToNeedRestart()
+		if err := s.coreService.RestartCore(false); err != nil {
+			logger.Warning("restart core after REALITY rotation failed:", err)
+			s.coreService.SetToNeedRestart()
 		}
 	}
 	return s.Status()

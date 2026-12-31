@@ -2,9 +2,9 @@ package controller
 
 import (
 	"github.com/gin-gonic/gin"
+	"singport-server/web/global"
+	"singport-server/web/service"
 	"time"
-	"x-ui/web/global"
-	"x-ui/web/service"
 )
 
 type ServerController struct {
@@ -53,4 +53,3 @@ func (a *ServerController) status(c *gin.Context) {
 
 	jsonObj(c, a.lastStatus, nil)
 }
-

@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"singport-server/database"
+	"singport-server/database/model"
+	"singport-server/singbox"
+	"singport-server/util/common"
 	"strconv"
 	"strings"
 	"time"
-	"x-ui/database"
-	"x-ui/database/model"
-	"x-ui/util/common"
-	"x-ui/xray"
 
 	"gorm.io/gorm"
 )
@@ -126,7 +126,7 @@ func childMap(m map[string]interface{}, key string) map[string]interface{} {
 
 // normalizeInbound fills in the defaults that the panel form relies on and
 // keeps duplicated fields in sync, so a half-filled payload still produces a
-// config that xray accepts. It never overwrites values the operator set.
+// config that the kernel accepts. It never overwrites values the operator set.
 func normalizeInbound(inbound *model.Inbound) {
 	protocol := string(inbound.Protocol)
 	settings := ensureJSONMap(inbound.Settings)
@@ -137,7 +137,7 @@ func normalizeInbound(inbound *model.Inbound) {
 	case "hysteria2", "hysteria":
 		// Hysteria2 keeps the auth password in two places: settings.clients[0].auth
 		// (per-user) and streamSettings.hysteriaSettings.auth (server side). The
-		// old form only wrote the first one, which made xray reject the config.
+		// old form only wrote the first one, which made the kernel reject the config.
 		auth := ""
 		clients, _ := settings["clients"].([]interface{})
 		if len(clients) > 0 {
@@ -226,7 +226,7 @@ func normalizeInbound(inbound *model.Inbound) {
 }
 
 // validateInbound rejects incomplete or broken configs before they reach the
-// database, so the operator gets an actionable message instead of an xray
+// database, so the operator gets an actionable message instead of a core
 // process that refuses to start.
 func validateInbound(inbound *model.Inbound) error {
 	if inbound.Port <= 0 || inbound.Port > 65535 {
@@ -587,7 +587,7 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) error {
 	oldInbound.Settings = inbound.Settings
 	oldInbound.StreamSettings = inbound.StreamSettings
 	oldInbound.Sniffing = inbound.Sniffing
-	// Keep the existing tag: xray traffic stats are keyed by tag, and two
+	// Keep the existing tag: traffic stats are keyed by tag, and two
 	// inbounds may share a port number (TCP + UDP), so rebuilding the tag from
 	// the port collides with the sibling inbound and breaks its statistics.
 	if oldInbound.Tag == "" {
@@ -598,7 +598,7 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) error {
 	return db.Save(oldInbound).Error
 }
 
-func (s *InboundService) AddTraffic(traffics []*xray.Traffic) (err error) {
+func (s *InboundService) AddTraffic(traffics []*singbox.Traffic) (err error) {
 	if len(traffics) == 0 {
 		return nil
 	}

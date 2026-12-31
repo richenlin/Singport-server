@@ -5,9 +5,9 @@ import (
 	"errors"
 	"strings"
 
-	"x-ui/database"
-	"x-ui/database/model"
-	"x-ui/logger"
+	"singport-server/database"
+	"singport-server/database/model"
+	"singport-server/logger"
 )
 
 // VlessEncStatus describes the VLESS Encryption (post-quantum) setup of the
@@ -23,7 +23,7 @@ type VlessEncStatus struct {
 }
 
 type VlessEncService struct {
-	xrayService XrayService
+	coreService CoreService
 }
 
 const vlessEncSettingKey = "vlessEncryption"
@@ -150,7 +150,7 @@ func (s *VlessEncService) Regenerate() (*VlessEncStatus, error) {
 		return nil, err
 	}
 	logger.Infof("VLESS Encryption key pair rotated for inbound %d (%s)", inbound.Id, inbound.Remark)
-	s.restartXray()
+	s.restartCore()
 	return s.Status()
 }
 
@@ -171,7 +171,7 @@ func (s *VlessEncService) Disable() (*VlessEncStatus, error) {
 		return nil, err
 	}
 	logger.Infof("VLESS Encryption disabled for inbound %d (%s)", inbound.Id, inbound.Remark)
-	s.restartXray()
+	s.restartCore()
 	return s.Status()
 }
 
@@ -192,9 +192,9 @@ func (s *VlessEncService) applyDecryption(inbound *model.Inbound, decryption str
 		Update("settings", string(raw)).Error
 }
 
-func (s *VlessEncService) restartXray() {
-	if err := s.xrayService.RestartXray(false); err != nil {
-		logger.Warning("restart xray after VLESS Encryption change failed:", err)
-		s.xrayService.SetToNeedRestart()
+func (s *VlessEncService) restartCore() {
+	if err := s.coreService.RestartCore(false); err != nil {
+		logger.Warning("restart core after VLESS Encryption change failed:", err)
+		s.coreService.SetToNeedRestart()
 	}
 }

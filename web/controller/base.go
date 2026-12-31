@@ -3,7 +3,7 @@ package controller
 import (
 	"github.com/gin-gonic/gin"
 	"net/http"
-	"x-ui/web/session"
+	"singport-server/web/session"
 )
 
 type BaseController struct {

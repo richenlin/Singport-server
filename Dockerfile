@@ -12,7 +12,7 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    go build -trimpath -ldflags="-s -w" -o /out/x-ui main.go
+    go build -trimpath -ldflags="-s -w" -o /out/singport-server main.go
 
 # ---------- runtime ----------
 FROM debian:bookworm-slim
@@ -30,9 +30,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tzdata curl unzip python3 \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /usr/local/x-ui
-COPY --from=builder /out/x-ui ./x-ui
-COPY deploy/provision.py /usr/local/x-ui/provision.py
+WORKDIR /usr/local/singport-server
+COPY --from=builder /out/singport-server ./singport-server
+COPY deploy/provision.py /usr/local/singport-server/provision.py
 
 # Core archives are vendored (hash verified) so builds and migrations are
 # reproducible even when GitHub's release CDN is unreachable.
@@ -47,20 +47,20 @@ RUN set -eux; \
     echo "${SINGBOX_SHA256}  /tmp/sing-box.gz" | sha256sum -c -; \
     gunzip -c /tmp/sing-box.gz > ./bin/sing-box; \
     rm -f /tmp/sing-box.gz; \
-    chmod 755 ./x-ui ./bin/xray-linux-amd64 ./bin/sing-box ./provision.py; \
+    chmod 755 ./singport-server ./bin/xray-linux-amd64 ./bin/sing-box ./provision.py; \
     ./bin/sing-box version; \
-    mkdir -p /etc/x-ui && chmod 700 /etc/x-ui
+    mkdir -p /etc/singport-server && chmod 700 /etc/singport-server
 
 ENV TZ=Asia/Shanghai \
-    XUI_LOG_LEVEL=info
+    SINGPORT_LOG_LEVEL=info
 
-VOLUME ["/etc/x-ui"]
+VOLUME ["/etc/singport-server"]
 
 # panel port and typical inbound ports (informational only with host networking)
 EXPOSE 4433 8443 3389 3389/udp
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD curl -s -o /dev/null "http://127.0.0.1:${XUI_HEALTHCHECK_PORT:-4433}/" || exit 1
+    CMD curl -s -o /dev/null "http://127.0.0.1:${SINGPORT_HEALTHCHECK_PORT:-4433}/" || exit 1
 
 STOPSIGNAL SIGTERM
-CMD ["./x-ui"]
+CMD ["./singport-server"]

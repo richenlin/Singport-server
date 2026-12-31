@@ -3,10 +3,10 @@ package service
 import (
 	"errors"
 
-	"x-ui/database"
-	"x-ui/database/model"
-	"x-ui/logger"
-	"x-ui/util/password"
+	"singport-server/database"
+	"singport-server/database/model"
+	"singport-server/logger"
+	"singport-server/util/password"
 
 	"gorm.io/gorm"
 )
@@ -29,7 +29,7 @@ func (s *UserService) GetFirstUser() (*model.User, error) {
 
 // CheckUser validates the credentials and returns the user on success.
 //
-// Passwords are stored as bcrypt hashes. Databases created by old x-ui versions
+// Passwords are stored as bcrypt hashes. Databases created by legacy versions
 // contain plain-text passwords; those still work and are transparently upgraded
 // to a bcrypt hash on the first successful login.
 func (s *UserService) CheckUser(username string, plainPassword string) *model.User {

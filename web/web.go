@@ -12,18 +12,18 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"singport-server/config"
+	"singport-server/logger"
+	"singport-server/util/common"
+	"singport-server/web/controller"
+	"singport-server/web/job"
+	"singport-server/web/network"
+	"singport-server/web/service"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"x-ui/config"
-	"x-ui/logger"
-	"x-ui/util/common"
-	"x-ui/web/controller"
-	"x-ui/web/job"
-	"x-ui/web/network"
-	"x-ui/web/service"
 
 	"github.com/BurntSushi/toml"
 	"github.com/gin-contrib/sessions"
@@ -46,10 +46,10 @@ var i18nFS embed.FS
 var startTime = time.Now()
 
 // assetVersion is a fingerprint of the embedded front-end assets. It is used as
-// the "?v=" cache-busting value, so browsers never keep an old xray.js after an
+// the "?v=" cache-busting value, so browsers never keep an old core.js after an
 // upgrade (previously the static version "0.3.2" made them do exactly that).
 var (
-	assetVersionOnce sync.Once
+	assetVersionOnce  sync.Once
 	assetVersionValue string
 )
 
@@ -118,11 +118,11 @@ type Server struct {
 	httpServer *http.Server
 	listener   net.Listener
 
-	index  *controller.IndexController
-	server *controller.ServerController
-	xui    *controller.XUIController
+	index   *controller.IndexController
+	server  *controller.ServerController
+	console *controller.ConsoleController
 
-	xrayService    service.XrayService
+	coreService    service.CoreService
 	settingService service.SettingService
 	inboundService service.InboundService
 
@@ -268,7 +268,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 
 	s.index = controller.NewIndexController(g)
 	s.server = controller.NewServerController(g)
-	s.xui = controller.NewXUIController(g)
+	s.console = controller.NewConsoleController(g)
 
 	return engine, nil
 }
@@ -343,17 +343,17 @@ func (s *Server) initI18n(engine *gin.Engine) error {
 }
 
 func (s *Server) startTask() {
-	err := s.xrayService.RestartXray(true)
+	err := s.coreService.RestartCore(true)
 	if err != nil {
-		logger.Warning("start xray failed:", err)
+		logger.Warning("start core failed:", err)
 	}
-	// 每 30 秒检查一次 xray 是否在运行
-	s.cron.AddJob("@every 30s", job.NewCheckXrayRunningJob())
+	// 每 30 秒检查一次内核是否在运行
+	s.cron.AddJob("@every 30s", job.NewCheckCoreRunningJob())
 
 	go func() {
 		time.Sleep(time.Second * 5)
-		// 每 10 秒统计一次流量，首次启动延迟 5 秒，与重启 xray 的时间错开
-		s.cron.AddJob("@every 10s", job.NewXrayTrafficJob())
+		// 每 10 秒统计一次流量，首次启动延迟 5 秒，与重启内核的时间错开
+		s.cron.AddJob("@every 10s", job.NewCoreTrafficJob())
 	}()
 
 	// 每 30 秒检查一次 inbound 流量超出和到期的情况
@@ -454,7 +454,7 @@ func (s *Server) Start() (err error) {
 
 func (s *Server) Stop() error {
 	s.cancel()
-	s.xrayService.StopXray()
+	s.coreService.StopCore()
 	if s.cron != nil {
 		s.cron.Stop()
 	}

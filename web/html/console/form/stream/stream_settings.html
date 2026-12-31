@@ -1,0 +1,61 @@
+{{define "form/streamSettings"}}
+<!-- select stream network：只保留内核支持的传输 -->
+<a-form layout="inline">
+    <a-form-item>
+        <span slot="label">
+            传输
+            <a-tooltip>
+                <template slot="title">
+                    服务端内核为 sing-box：支持 tcp / ws / grpc / httpupgrade / http(h2)；mKCP / QUIC / XHTTP 不支持
+                </template>
+                <a-icon type="question-circle" theme="filled"></a-icon>
+            </a-tooltip>
+        </span>
+        <a-select v-model="inbound.stream.network" @change="streamNetworkChange" style="width: 180px">
+            <a-select-option value="tcp">tcp（raw）</a-select-option>
+            <a-select-option value="ws">ws</a-select-option>
+            <a-select-option value="grpc">grpc</a-select-option>
+            <a-select-option value="httpupgrade">httpupgrade</a-select-option>
+            <a-select-option v-if="legacyNetwork" :value="inbound.stream.network">[[ inbound.stream.network ]]（sing-box 不支持）</a-select-option>
+        </a-select>
+    </a-form-item>
+</a-form>
+
+<a-alert v-if="legacyNetwork" type="error" show-icon style="margin-top: 8px"
+         :message="'sing-box 内核不支持 ' + inbound.stream.network + ' 传输，保存会被拒绝，请改选 tcp / ws / grpc / httpupgrade。'"></a-alert>
+
+<!-- tcp -->
+<template v-if="inbound.stream.network === 'tcp'">
+    {{template "form/streamTCP"}}
+</template>
+
+<!-- kcp（历史配置，仅供查看） -->
+<template v-if="inbound.stream.network === 'kcp'">
+    {{template "form/streamKCP"}}
+</template>
+
+<!-- ws -->
+<template v-if="inbound.stream.network === 'ws'">
+    {{template "form/streamWS"}}
+</template>
+
+<!-- http/2（历史配置，仅供查看） -->
+<template v-if="inbound.stream.network === 'http'">
+    {{template "form/streamHTTP"}}
+</template>
+
+<!-- quic（历史配置，仅供查看） -->
+<template v-if="inbound.stream.network === 'quic'">
+    {{template "form/streamQUIC"}}
+</template>
+
+<!-- grpc -->
+<template v-if="inbound.stream.network === 'grpc'">
+    {{template "form/streamGRPC"}}
+</template>
+
+<!-- httpupgrade -->
+<template v-if="inbound.stream.network === 'httpupgrade'">
+    {{template "form/streamHTTPUpgrade"}}
+</template>
+{{end}}

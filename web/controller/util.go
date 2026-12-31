@@ -4,10 +4,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"net"
 	"net/http"
+	"singport-server/config"
+	"singport-server/logger"
+	"singport-server/web/entity"
 	"strings"
-	"x-ui/config"
-	"x-ui/logger"
-	"x-ui/web/entity"
 )
 
 func getUriId(c *gin.Context) int64 {
@@ -20,7 +20,7 @@ func getUriId(c *gin.Context) int64 {
 }
 
 // getRemoteIp returns the address of the direct peer. Forwarding headers are
-// only honoured when XUI_TRUST_PROXY=true (i.e. the panel really sits behind a
+// only honoured when SINGPORT_TRUST_PROXY=true (i.e. the panel really sits behind a
 // trusted reverse proxy), otherwise an attacker could spoof X-Forwarded-For and
 // bypass per-IP rate limiting.
 func getRemoteIp(c *gin.Context) string {

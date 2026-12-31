@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"strings"
 
-	"x-ui/database"
-	"x-ui/database/model"
+	"singport-server/database"
+	"singport-server/database/model"
 )
 
 // InboundLink is the panel-friendly view of an inbound plus its client share
@@ -545,9 +545,8 @@ func buildTrojanLink(inbound *model.Inbound, settings *inboundSettings, ss *stre
 }
 
 // clientCompat computes whether sing-box and Xray clients can consume this
-// inbound. Xray 26 removed several legacy transports/features that older panels
-// still offer, and sing-box lacks a few Xray-only extensions (VLESS Encryption,
-// mKCP, XHTTP, Trojan flow).
+// inbound. The panel kernel is sing-box; Xray clients are still supported for
+// the shared protocols, but not for sing-box native ones (AnyTLS/TUIC/ShadowTLS).
 func clientCompat(inbound *model.Inbound, settings *inboundSettings, ss *streamSettings) *InboundCompat {
 	sb := ClientCompat{Ok: true}
 	xr := ClientCompat{Ok: true}

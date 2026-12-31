@@ -18,17 +18,17 @@ type CertFile struct {
 }
 
 // CertDirs are the directories inside the panel container that hold TLS
-// material: /etc/x-ui/certs is the persistent data directory (mounted rw),
+// material: /etc/singport-server/certs is the persistent data directory (mounted rw),
 // /certs is the read-only alias used by the bundled compose file.
-var CertDirs = []string{"/etc/x-ui/certs", "/certs"}
+var CertDirs = []string{"/etc/singport-server/certs", "/certs"}
 
 // ListCertFiles lists the certificate and key files available to inbound TLS
 // settings. Each certificate carries a self-signed hint so the UI can warn that
 // clients will have to skip verification.
 func ListCertFiles() (certs []CertFile, keys []CertFile) {
-	// /certs is a read-only alias of /etc/x-ui/certs in the bundled compose
+	// /certs is a read-only alias of /etc/singport-server/certs in the bundled compose
 	// file, so the same file shows up twice; dedupe by file name and keep the
-	// first directory (the persistent /etc/x-ui/certs).
+	// first directory (the persistent /etc/singport-server/certs).
 	seen := make(map[string]bool)
 	for _, dir := range CertDirs {
 		entries, err := os.ReadDir(dir)

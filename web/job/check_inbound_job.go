@@ -1,12 +1,12 @@
 package job
 
 import (
-	"x-ui/logger"
-	"x-ui/web/service"
+	"singport-server/logger"
+	"singport-server/web/service"
 )
 
 type CheckInboundJob struct {
-	xrayService    service.XrayService
+	coreService    service.CoreService
 	inboundService service.InboundService
 }
 
@@ -20,6 +20,6 @@ func (j *CheckInboundJob) Run() {
 		logger.Warning("disable invalid inbounds err:", err)
 	} else if count > 0 {
 		logger.Debugf("disabled %v inbounds", count)
-		j.xrayService.SetToNeedRestart()
+		j.coreService.SetToNeedRestart()
 	}
 }

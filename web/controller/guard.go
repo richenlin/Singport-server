@@ -4,9 +4,9 @@ import (
 	"path/filepath"
 	"sync"
 
-	"x-ui/config"
-	"x-ui/logger"
-	"x-ui/web/guard"
+	"singport-server/config"
+	"singport-server/logger"
+	"singport-server/web/guard"
 )
 
 var (

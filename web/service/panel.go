@@ -2,9 +2,9 @@ package service
 
 import (
 	"os"
+	"singport-server/logger"
 	"syscall"
 	"time"
-	"x-ui/logger"
 )
 
 type PanelService struct {

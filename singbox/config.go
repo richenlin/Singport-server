@@ -3,15 +3,16 @@ package singbox
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
-	"x-ui/database/model"
+	"singport-server/database/model"
 )
 
 // DefaultTemplate is the built-in sing-box configuration template. A copy is
 // also embedded as web/service/config.json and stored in the settings table
-// (row "xrayTemplateConfig", kept for compatibility with older versions).
+// (row "coreTemplateConfig", kept for compatibility with older versions).
 const DefaultTemplate = `{
   "log": {
     "level": "info",
@@ -57,10 +58,10 @@ func (c *Config) Equals(other *Config) bool {
 	return string(a) == string(b)
 }
 
-// IsLegacyXrayTemplate reports whether a stored template belongs to the old
-// Xray core (contains "api"/"routing" sections or Xray-style inbounds) and must
+// IsLegacyTemplate reports whether a stored template uses the legacy core
+// format (contains "api"/"routing" sections or legacy-style inbounds) and must
 // be replaced by the sing-box template.
-func IsLegacyXrayTemplate(raw string) bool {
+func IsLegacyTemplate(raw string) bool {
 	m := map[string]interface{}{}
 	if strings.TrimSpace(raw) == "" || json.Unmarshal([]byte(raw), &m) != nil || m == nil {
 		return true
@@ -88,7 +89,7 @@ func IsLegacyXrayTemplate(raw string) bool {
 // Render builds the sing-box configuration from the template and the enabled
 // inbounds stored in the panel database.
 func Render(templateRaw string, inbounds []*model.Inbound) (*Config, error) {
-	if strings.TrimSpace(templateRaw) == "" || IsLegacyXrayTemplate(templateRaw) {
+	if strings.TrimSpace(templateRaw) == "" || IsLegacyTemplate(templateRaw) {
 		templateRaw = DefaultTemplate
 	}
 	cfg := map[string]interface{}{}
@@ -171,7 +172,7 @@ func ensureMap(m map[string]interface{}, key string) map[string]interface{} {
 	return v
 }
 
-// --- inbound payload decoding (panel keeps Xray-style settings/streamSettings) ---
+// --- inbound payload decoding (panel stores legacy-style settings/streamSettings) ---
 
 type clientDoc struct {
 	ID       string `json:"id"`
@@ -661,8 +662,8 @@ func buildTLS(ss *streamDoc) (map[string]interface{}, error) {
 				c := ss.TLSSettings.Certificates[0]
 				switch {
 				case c.CertificateFile != "" && c.KeyFile != "":
-					tls["certificate_path"] = c.CertificateFile
-					tls["key_path"] = c.KeyFile
+					tls["certificate_path"] = migrateLegacyCertPath(c.CertificateFile)
+					tls["key_path"] = migrateLegacyCertPath(c.KeyFile)
 				case len(c.Certificate) > 0 && len(c.Key) > 0:
 					tls["certificate"] = c.Certificate
 					tls["key"] = c.Key
@@ -787,4 +788,23 @@ func orDefault(v, def string) string {
 		return def
 	}
 	return v
+}
+
+// migrateLegacyCertPath rewrites certificate paths stored by older versions
+// (/etc/x-ui/certs/...) to the current data directory when the legacy path no
+// longer exists inside the container.
+func migrateLegacyCertPath(path string) string {
+	const legacy = "/etc/x-ui/"
+	const current = "/etc/singport-server/"
+	if !strings.HasPrefix(path, legacy) {
+		return path
+	}
+	if _, err := os.Stat(path); err == nil {
+		return path
+	}
+	rewritten := current + strings.TrimPrefix(path, legacy)
+	if _, err := os.Stat(rewritten); err == nil {
+		return rewritten
+	}
+	return path
 }

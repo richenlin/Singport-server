@@ -7,9 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"x-ui/config"
-	"x-ui/database/model"
-	"x-ui/util/password"
+	"singport-server/config"
+	"singport-server/database/model"
+	"singport-server/util/password"
 )
 
 var db *gorm.DB

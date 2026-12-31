@@ -4,9 +4,9 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"net"
+	"singport-server/util/common"
 	"strings"
 	"time"
-	"x-ui/util/common"
 )
 
 type Msg struct {
@@ -35,7 +35,7 @@ type AllSetting struct {
 	TgBotToken         string `json:"tgBotToken" form:"tgBotToken"`
 	TgBotChatId        int    `json:"tgBotChatId" form:"tgBotChatId"`
 	TgRunTime          string `json:"tgRunTime" form:"tgRunTime"`
-	XrayTemplateConfig string `json:"xrayTemplateConfig" form:"xrayTemplateConfig"`
+	CoreTemplateConfig string `json:"coreTemplateConfig" form:"coreTemplateConfig"`
 
 	TimeLocation string `json:"timeLocation" form:"timeLocation"`
 }
@@ -67,7 +67,7 @@ func (s *AllSetting) CheckValid() error {
 	}
 
 	templateConfig := map[string]interface{}{}
-	err := json.Unmarshal([]byte(s.XrayTemplateConfig), &templateConfig)
+	err := json.Unmarshal([]byte(s.CoreTemplateConfig), &templateConfig)
 	if err != nil {
 		return common.NewError("核心配置模板不是合法 JSON:", err)
 	}

@@ -1,5 +1,5 @@
 // Package guard implements a small, self-contained defence against credential
-// stuffing / brute force attacks on the x-ui login form.
+// stuffing / brute force attacks on the panel login form.
 //
 // It keeps a sliding window of failed attempts per client IP, locks an IP out
 // with exponentially growing lock durations, and additionally applies a global
@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"x-ui/logger"
+	"singport-server/logger"
 )
 
 const stateVersion = 1
@@ -51,23 +51,23 @@ type Options struct {
 
 // DefaultOptions returns the hardened defaults (overridable through env vars):
 //
-//	XUI_LOGIN_MAX_FAILS      (default 5)
-//	XUI_LOGIN_WINDOW         (default 10m)
-//	XUI_LOGIN_LOCK           (default 15m)
-//	XUI_LOGIN_MAX_LOCK       (default 24h)
-//	XUI_LOGIN_GLOBAL_FAILS   (default 100)
-//	XUI_LOGIN_GLOBAL_WINDOW  (default 10m)
-//	XUI_LOGIN_GLOBAL_LOCK    (default 15m)
+//	SINGPORT_LOGIN_MAX_FAILS      (default 5)
+//	SINGPORT_LOGIN_WINDOW         (default 10m)
+//	SINGPORT_LOGIN_LOCK           (default 15m)
+//	SINGPORT_LOGIN_MAX_LOCK       (default 24h)
+//	SINGPORT_LOGIN_GLOBAL_FAILS   (default 100)
+//	SINGPORT_LOGIN_GLOBAL_WINDOW  (default 10m)
+//	SINGPORT_LOGIN_GLOBAL_LOCK    (default 15m)
 func DefaultOptions(statePath string) Options {
 	return Options{
-		MaxFailures:       envInt("XUI_LOGIN_MAX_FAILS", 5),
-		Window:            envDuration("XUI_LOGIN_WINDOW", 10*time.Minute),
-		BaseLock:          envDuration("XUI_LOGIN_LOCK", 15*time.Minute),
-		MaxLock:           envDuration("XUI_LOGIN_MAX_LOCK", 24*time.Hour),
+		MaxFailures:       envInt("SINGPORT_LOGIN_MAX_FAILS", 5),
+		Window:            envDuration("SINGPORT_LOGIN_WINDOW", 10*time.Minute),
+		BaseLock:          envDuration("SINGPORT_LOGIN_LOCK", 15*time.Minute),
+		MaxLock:           envDuration("SINGPORT_LOGIN_MAX_LOCK", 24*time.Hour),
 		StrikeReset:       24 * time.Hour,
-		GlobalMaxFailures: envInt("XUI_LOGIN_GLOBAL_FAILS", 100),
-		GlobalWindow:      envDuration("XUI_LOGIN_GLOBAL_WINDOW", 10*time.Minute),
-		GlobalLock:        envDuration("XUI_LOGIN_GLOBAL_LOCK", 15*time.Minute),
+		GlobalMaxFailures: envInt("SINGPORT_LOGIN_GLOBAL_FAILS", 100),
+		GlobalWindow:      envDuration("SINGPORT_LOGIN_GLOBAL_WINDOW", 10*time.Minute),
+		GlobalLock:        envDuration("SINGPORT_LOGIN_GLOBAL_LOCK", 15*time.Minute),
 		MaxTrackedIPs:     10000,
 		StatePath:         statePath,
 	}
