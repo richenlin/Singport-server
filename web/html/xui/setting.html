@@ -38,11 +38,11 @@
                 <button type="button" role="tab" :class="{'is-active': activeTab === 'user'}"
                         @click="activeTab = 'user'">用户设置</button>
                 <button type="button" role="tab" :class="{'is-active': activeTab === 'xray'}"
-                        @click="activeTab = 'xray'">Xray 内核</button>
+                        @click="activeTab = 'xray'">内核配置（sing-box）</button>
                 <button type="button" role="tab" :class="{'is-active': activeTab === 'tg'}"
                         @click="activeTab = 'tg'">Telegram 通知</button>
                 <button type="button" role="tab" :class="{'is-active': activeTab === 'keys'}"
-                        @click="activeTab = 'keys'">协议密钥</button>
+                        @click="activeTab = 'keys'">REALITY 密钥</button>
                 <button type="button" role="tab" :class="{'is-active': activeTab === 'other'}"
                         @click="activeTab = 'other'">其他</button>
             </nav>
@@ -100,12 +100,12 @@
             <section class="settings-card" v-show="activeTab === 'xray'">
                 <div class="tab-intro">
                     <div>
-                        <h3>Xray 配置模板</h3>
-                        <p>以该模板为基础生成最终的 xray 配置文件。重启面板生效，请保持合法 JSON。</p>
+                        <h3>sing-box 配置模板</h3>
+                        <p>以该模板为基础生成最终的 sing-box 配置文件（log / outbounds / route / experimental 等）。重启面板生效，请保持合法 JSON。</p>
                     </div>
                     <span class="count-note">JSON TEMPLATE</span>
                 </div>
-                <setting-list-item type="textarea" title="xray 配置模版" desc="直接编辑完整配置模板"
+                <setting-list-item type="textarea" title="sing-box 配置模板" desc="直接编辑完整配置模板（入站由面板自动追加）"
                                    v-model="allSetting.xrayTemplateConfig"></setting-list-item>
             </section>
 
@@ -125,52 +125,6 @@
                                    v-model.number="allSetting.tgBotChatId"></setting-list-item>
                 <setting-list-item type="text" title="电报机器人通知时间" desc="采用 Crontab 定时格式，重启面板生效"
                                    v-model="allSetting.tgRunTime"></setting-list-item>
-            </section>
-
-            <section class="settings-card" v-show="activeTab === 'keys'">
-                <div class="tab-intro">
-                    <div>
-                        <h3>VLESS Encryption（后量子）</h3>
-                        <p>REALITY 入站使用 ML-KEM-768 + X25519 混合加密；轮换密钥会重启 Xray，旧客户端链接立即失效。</p>
-                    </div>
-                    <span class="chip" :class="vlessEnc.enabled ? 'chip--ok' : 'chip--off'">
-                        <span class="dot"></span>[[ vlessEnc.enabled ? 'ENABLED' : 'DISABLED' ]]
-                    </span>
-                </div>
-
-                <div class="key-grid">
-                    <div class="key-row">
-                        <span>算法</span>
-                        <b>[[ vlessEnc.algorithm || '—' ]]</b>
-                    </div>
-                    <div class="key-row">
-                        <span>生效入站</span>
-                        <b>[[ vlessEnc.inboundId ? ('#' + vlessEnc.inboundId + ' ' + vlessEnc.remark) : '—' ]]</b>
-                    </div>
-                    <div class="key-row key-row--wide">
-                        <span>服务端 decryption</span>
-                        <code class="key-text">[[ showKey ? vlessEnc.decryption : maskKey(vlessEnc.decryption) ]]</code>
-                        <span class="key-actions">
-                            <a @click="showKey = !showKey">[[ showKey ? '隐藏' : '显示' ]]</a>
-                            <a @click="copyText(vlessEnc.decryption)">复制</a>
-                        </span>
-                    </div>
-                    <div class="key-row key-row--wide">
-                        <span>客户端 encryption</span>
-                        <code class="key-text">[[ maskKey(vlessEnc.encryption) ]]</code>
-                        <span class="count-note" v-if="vlessEnc.encryption">[[ vlessEnc.encryption.length ]] 字符</span>
-                        <span class="key-actions">
-                            <a @click="copyText(vlessEnc.encryption)">复制</a>
-                        </span>
-                    </div>
-                </div>
-
-                <div class="form-actions" style="margin-top: 18px">
-                    <a-button icon="reload" @click="getVlessEnc">刷新</a-button>
-                    <a-button type="primary" :disabled="!vlessEnc.enabled" @click="regenerateVlessEnc">重新生成密钥</a-button>
-                    <a-button type="danger" ghost :disabled="!vlessEnc.enabled" @click="disableVlessEnc">关闭</a-button>
-                    <span class="form-note">轮换后请到「仪表盘 / 入站列表」重新复制客户端链接</span>
-                </div>
             </section>
 
             <section class="settings-card" v-show="activeTab === 'keys'">
@@ -208,7 +162,7 @@
                     <a-button type="danger" ghost :disabled="realityList.length === 0" @click="rotateReality(null)">
                         全部轮换
                     </a-button>
-                    <span class="form-note">轮换会重启 Xray；完成后请到仪表盘或入站列表重新复制链接</span>
+                    <span class="form-note">轮换会重启 sing-box；完成后请到仪表盘或入站列表重新复制链接</span>
                 </div>
             </section>
 

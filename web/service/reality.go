@@ -1,17 +1,16 @@
 package service
 
 import (
+	"crypto/ecdh"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"os/exec"
-	"regexp"
 
 	"x-ui/database"
 	"x-ui/database/model"
 	"x-ui/logger"
-	"x-ui/xray"
 )
 
 // RealityService manages REALITY key material: it powers both the inbound form
@@ -50,22 +49,17 @@ type realitySettings struct {
 }
 
 func (s *RealityService) generate() (*RealityKeyPair, error) {
-	out, err := exec.Command(xray.GetBinaryPath(), "x25519").Output()
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
-	}
-	priv := regexp.MustCompile(`PrivateKey:\s*(\S+)`).FindStringSubmatch(string(out))
-	pub := regexp.MustCompile(`(?:Password|PublicKey)(?: \(PublicKey\))?:\s*(\S+)`).FindStringSubmatch(string(out))
-	if len(priv) < 2 || len(pub) < 2 {
-		return nil, errors.New("cannot parse x25519 output")
 	}
 	buf := make([]byte, 8)
 	if _, err := rand.Read(buf); err != nil {
 		return nil, err
 	}
 	return &RealityKeyPair{
-		PrivateKey: priv[1],
-		PublicKey:  pub[1],
+		PrivateKey: base64.RawURLEncoding.EncodeToString(key.Bytes()),
+		PublicKey:  base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()),
 		ShortId:    hex.EncodeToString(buf),
 	}, nil
 }

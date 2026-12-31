@@ -144,6 +144,8 @@ class DBInbound {
             case Protocols.TROJAN:
             case Protocols.SHADOWSOCKS:
             case Protocols.HYSTERIA:
+            case Protocols.ANYTLS:
+            case Protocols.TUIC:
                 return true;
             default:
                 return false;

@@ -6,7 +6,7 @@
             传输
             <a-tooltip>
                 <template slot="title">
-                    sing-box 客户端支持 tcp / ws / grpc / httpupgrade（mKCP、QUIC、HTTP/2 已被 Xray 26 移除，XHTTP 仅 Xray 客户端可用）
+                    服务端内核为 sing-box：支持 tcp / ws / grpc / httpupgrade / http(h2)；mKCP / QUIC / XHTTP 不支持
                 </template>
                 <a-icon type="question-circle" theme="filled"></a-icon>
             </a-tooltip>
@@ -16,13 +16,13 @@
             <a-select-option value="ws">ws</a-select-option>
             <a-select-option value="grpc">grpc</a-select-option>
             <a-select-option value="httpupgrade">httpupgrade</a-select-option>
-            <a-select-option v-if="legacyNetwork" :value="inbound.stream.network">[[ inbound.stream.network ]]（Xray 26 已移除）</a-select-option>
+            <a-select-option v-if="legacyNetwork" :value="inbound.stream.network">[[ inbound.stream.network ]]（sing-box 不支持）</a-select-option>
         </a-select>
     </a-form-item>
 </a-form>
 
 <a-alert v-if="legacyNetwork" type="error" show-icon style="margin-top: 8px"
-         :message="'Xray 26 已移除 ' + inbound.stream.network + ' 传输，保存会被拒绝，请改选 tcp / ws / grpc / httpupgrade。'"></a-alert>
+         :message="'sing-box 内核不支持 ' + inbound.stream.network + ' 传输，保存会被拒绝，请改选 tcp / ws / grpc / httpupgrade。'"></a-alert>
 
 <!-- tcp -->
 <template v-if="inbound.stream.network === 'tcp'">

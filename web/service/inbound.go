@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"x-ui/database"
@@ -64,7 +65,7 @@ func (s *InboundService) NextTag(port int) string {
 
 // isUdpInbound reports whether an inbound occupies an UDP port.
 func isUdpInbound(protocol string, streamSettings string) bool {
-	if protocol == "hysteria" || protocol == "hysteria2" {
+	if protocol == "hysteria" || protocol == "hysteria2" || protocol == "tuic" {
 		return true
 	}
 	stream := struct {
@@ -196,6 +197,16 @@ func normalizeInbound(inbound *model.Inbound) {
 		}
 	}
 
+	if protocol == "shadowtls" {
+		if stream["network"] != "tcp" {
+			stream["network"] = "tcp"
+			changed = true
+		}
+		if stream["security"] != "none" {
+			stream["security"] = "none"
+			changed = true
+		}
+	}
 	if network, _ := stream["network"].(string); network == "httpupgrade" {
 		httpupgrade := childMap(stream, "httpupgradeSettings")
 		if path, _ := httpupgrade["path"].(string); strings.TrimSpace(path) == "" {
@@ -223,7 +234,10 @@ func validateInbound(inbound *model.Inbound) error {
 	}
 	protocol := string(inbound.Protocol)
 	switch protocol {
-	case "vmess", "vless", "trojan", "shadowsocks", "dokodemo-door", "socks", "http", "hysteria2", "hysteria", "mtproto":
+	case "vmess", "vless", "trojan", "shadowsocks", "dokodemo-door", "socks", "http",
+		"hysteria2", "hysteria", "anytls", "tuic", "shadowtls":
+	case "mtproto":
+		return common.NewError("sing-box 内核不支持 MTProto")
 	default:
 		return common.NewError("不支持的协议: ", protocol)
 	}
@@ -259,6 +273,51 @@ func validateInbound(inbound *model.Inbound) error {
 		if id, _ := client["id"].(string); strings.TrimSpace(id) == "" {
 			return common.NewError("客户端 UUID 不能为空")
 		}
+		if protocol == "vless" {
+			if dec, _ := settings["decryption"].(string); dec != "" && dec != "none" {
+				return common.NewError("sing-box 内核不支持 VLESS Encryption（仅 Xray 内核支持），请保持 decryption=none")
+			}
+		}
+	case "anytls":
+		client := firstClient()
+		if client == nil {
+			return common.NewError("AnyTLS 需要客户端密码")
+		}
+		if pwd, _ := client["password"].(string); strings.TrimSpace(pwd) == "" {
+			return common.NewError("AnyTLS 客户端密码不能为空")
+		}
+	case "tuic":
+		client := firstClient()
+		if client == nil {
+			return common.NewError("TUIC 需要客户端 UUID 与密码")
+		}
+		uuid, _ := client["uuid"].(string)
+		if strings.TrimSpace(uuid) == "" {
+			uuid, _ = client["id"].(string)
+		}
+		if strings.TrimSpace(uuid) == "" {
+			return common.NewError("TUIC 客户端 UUID 不能为空")
+		}
+		if pwd, _ := client["password"].(string); strings.TrimSpace(pwd) == "" {
+			return common.NewError("TUIC 客户端密码不能为空")
+		}
+	case "shadowtls":
+		if pwd, _ := settings["shadowtls_password"].(string); strings.TrimSpace(pwd) == "" {
+			return common.NewError("ShadowTLS 密码不能为空")
+		}
+		if uuid, _ := settings["inner_uuid"].(string); strings.TrimSpace(uuid) == "" {
+			return common.NewError("ShadowTLS 需要内层 VLESS UUID")
+		}
+		if hs, _ := settings["handshake_server"].(string); strings.TrimSpace(hs) == "" {
+			return common.NewError("ShadowTLS 需要伪装握手站点（如 swdist.apple.com）")
+		}
+		innerPort := toInt(settings["inner_port"])
+		if innerPort <= 0 || innerPort > 65535 {
+			return common.NewError("ShadowTLS 内层端口必须在 1-65535 之间")
+		}
+		if innerPort == inbound.Port {
+			return common.NewError("ShadowTLS 内层端口不能与外层端口相同")
+		}
 	case "trojan":
 		client := firstClient()
 		if client == nil {
@@ -281,6 +340,18 @@ func validateInbound(inbound *model.Inbound) error {
 		if auth, _ := client["auth"].(string); strings.TrimSpace(auth) == "" {
 			return common.NewError("Hysteria2 认证密码不能为空")
 		}
+		if hs, ok := stream["hysteriaSettings"].(map[string]interface{}); ok {
+			if obfs, ok := hs["obfs"].(map[string]interface{}); ok {
+				obfsType, _ := obfs["type"].(string)
+				obfsPassword, _ := obfs["password"].(string)
+				if strings.TrimSpace(obfsType) != "" && obfsType != "salamander" {
+					return common.NewError("Hysteria2 obfs 仅支持 salamander")
+				}
+				if strings.TrimSpace(obfsType) != "" && strings.TrimSpace(obfsPassword) == "" {
+					return common.NewError("启用 Hysteria2 obfs 后必须填写 obfs 密码")
+				}
+			}
+		}
 	}
 
 	security, _ := stream["security"].(string)
@@ -296,26 +367,37 @@ func validateInbound(inbound *model.Inbound) error {
 		network = "tcp"
 	}
 
-	// Xray 26 removed these transports and the legacy XTLS security layer; fail
-	// early with an actionable message instead of producing a config the core
-	// refuses to load.
+	// sing-box 内核支持的传输与安全层（mKCP/QUIC/XHTTP/Legacy XTLS 均不支持）
 	switch network {
-	case "tcp", "ws", "grpc", "httpupgrade", "xhttp", "hysteria":
+	case "tcp", "ws", "grpc", "httpupgrade", "http", "h2", "hysteria":
 	case "kcp":
-		return common.NewError("Xray 26 已移除 mKCP 传输，请改用 tcp / ws / grpc / httpupgrade")
+		return common.NewError("sing-box 内核不支持 mKCP 传输，请改用 tcp / ws / grpc / httpupgrade")
 	case "quic":
-		return common.NewError("Xray 26 已移除 QUIC 传输，请改用 tcp / ws / grpc / httpupgrade 或 Hysteria2")
-	case "http", "h2":
-		return common.NewError("Xray 26 已移除 HTTP/2 传输，请改用 ws / grpc / httpupgrade")
+		return common.NewError("sing-box 内核不支持 QUIC 传输，请改用 tcp / ws / grpc / httpupgrade 或 Hysteria2 / TUIC")
+	case "xhttp":
+		return common.NewError("sing-box 内核不支持 XHTTP 传输，请改用 tcp / ws / grpc / httpupgrade")
 	default:
 		return common.NewError("不支持的传输: ", network)
 	}
 	switch security {
 	case "none", "tls", "reality":
 	case "xtls":
-		return common.NewError("Xray 26 已移除 Legacy XTLS，请改用 tls + flow=xtls-rprx-vision 或 reality")
+		return common.NewError("sing-box 内核不支持 Legacy XTLS，请改用 tls + flow=xtls-rprx-vision 或 reality")
 	default:
 		return common.NewError("不支持的安全层: ", security)
+	}
+	if (protocol == "anytls" || protocol == "tuic") && security != "tls" {
+		name := "AnyTLS"
+		if protocol == "tuic" {
+			name = "TUIC"
+		}
+		return common.NewError(name + " 必须使用 TLS（请选择证书）")
+	}
+	if protocol == "shadowtls" && security != "none" {
+		return common.NewError("ShadowTLS 入站的安全层由 ShadowTLS 自己提供，请勿再启用 TLS/REALITY")
+	}
+	if (protocol == "anytls" || protocol == "tuic" || protocol == "shadowtls") && network != "tcp" {
+		return common.NewError("该协议不支持选择传输层（固定 tcp）")
 	}
 	if protocol == "vless" || protocol == "vmess" {
 		if client := firstClient(); client != nil {
@@ -327,7 +409,7 @@ func validateInbound(inbound *model.Inbound) error {
 	if protocol == "trojan" {
 		if client := firstClient(); client != nil {
 			if flow, _ := client["flow"].(string); flow != "" {
-				return common.NewError("Xray 26 已移除 Trojan flow（如需 Vision 请改用 VLESS + TLS/REALITY）")
+				return common.NewError("Trojan 不支持 flow（sing-box 与 Xray 26 均已移除），如需 Vision 请改用 VLESS + TLS/REALITY")
 			}
 		}
 	}
@@ -382,9 +464,37 @@ func validateInbound(inbound *model.Inbound) error {
 	return nil
 }
 
+// checkShadowTLSInnerPort makes sure the internal VLESS listener of a
+// ShadowTLS inbound does not collide with any other inbound port.
+func (s *InboundService) checkShadowTLSInnerPort(inbound *model.Inbound) error {
+	if string(inbound.Protocol) != "shadowtls" {
+		return nil
+	}
+	settings := map[string]interface{}{}
+	if err := json.Unmarshal([]byte(inbound.Settings), &settings); err != nil {
+		return nil
+	}
+	innerPort := toInt(settings["inner_port"])
+	if innerPort == 0 {
+		return nil
+	}
+	db := database.GetDB()
+	var count int64
+	if err := db.Model(model.Inbound{}).Where("port = ? AND id != ?", innerPort, inbound.Id).Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return common.NewError("ShadowTLS 内层端口已被其他入站占用: ", innerPort)
+	}
+	return nil
+}
+
 func (s *InboundService) AddInbound(inbound *model.Inbound) error {
 	normalizeInbound(inbound)
 	if err := validateInbound(inbound); err != nil {
+		return err
+	}
+	if err := s.checkShadowTLSInnerPort(inbound); err != nil {
 		return err
 	}
 	exist, err := s.checkPortExist(inbound.Port, string(inbound.Protocol), inbound.StreamSettings, 0)
@@ -448,6 +558,9 @@ func (s *InboundService) GetInbound(id int) (*model.Inbound, error) {
 func (s *InboundService) UpdateInbound(inbound *model.Inbound) error {
 	normalizeInbound(inbound)
 	if err := validateInbound(inbound); err != nil {
+		return err
+	}
+	if err := s.checkShadowTLSInnerPort(inbound); err != nil {
 		return err
 	}
 	exist, err := s.checkPortExist(inbound.Port, string(inbound.Protocol), inbound.StreamSettings, inbound.Id)
@@ -522,4 +635,23 @@ func (s *InboundService) DisableInvalidInbounds() (int64, error) {
 	err := result.Error
 	count := result.RowsAffected
 	return count, err
+}
+
+// toInt converts a decoded JSON number (float64) or string to int.
+func toInt(v interface{}) int {
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case json.Number:
+		i, _ := n.Int64()
+		return int(i)
+	case string:
+		i, _ := strconv.Atoi(strings.TrimSpace(n))
+		return i
+	}
+	return 0
 }

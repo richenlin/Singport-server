@@ -1,16 +1,16 @@
 package service
 
 import (
-	"encoding/json"
 	"errors"
 	"sync"
 	"x-ui/logger"
+	"x-ui/singbox"
 	"x-ui/xray"
 
 	"go.uber.org/atomic"
 )
 
-var p *xray.Process
+var p *singbox.Process
 var lock sync.Mutex
 var isNeedXrayRestart atomic.Bool
 var result string
@@ -52,35 +52,33 @@ func (s *XrayService) GetXrayVersion() string {
 	return p.GetVersion()
 }
 
-func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
+// GetXrayConfig renders the sing-box configuration from the stored template
+// and the enabled inbounds. The method name is kept for compatibility with the
+// rest of the panel.
+func (s *XrayService) GetXrayConfig() (*singbox.Config, error) {
 	templateConfig, err := s.settingService.GetXrayConfigTemplate()
 	if err != nil {
 		return nil, err
 	}
-
-	xrayConfig := &xray.Config{}
-	err = json.Unmarshal([]byte(templateConfig), xrayConfig)
-	if err != nil {
-		return nil, err
+	if singbox.IsLegacyXrayTemplate(templateConfig) {
+		// Upgrade an old Xray template stored by a previous version.
+		logger.Info("migrating stored core template from Xray to sing-box")
+		templateConfig = singbox.DefaultTemplate
+		if err := s.settingService.setString("xrayTemplateConfig", templateConfig); err != nil {
+			logger.Warning("save migrated sing-box template failed:", err)
+		}
 	}
 
 	inbounds, err := s.inboundService.GetAllInbounds()
 	if err != nil {
 		return nil, err
 	}
-	for _, inbound := range inbounds {
-		if !inbound.Enable {
-			continue
-		}
-		inboundConfig := inbound.GenXrayInboundConfig()
-		xrayConfig.InboundConfigs = append(xrayConfig.InboundConfigs, *inboundConfig)
-	}
-	return xrayConfig, nil
+	return singbox.Render(templateConfig, inbounds)
 }
 
 func (s *XrayService) GetXrayTraffic() ([]*xray.Traffic, error) {
 	if !s.IsXrayRunning() {
-		return nil, errors.New("xray is not running")
+		return nil, errors.New("sing-box is not running")
 	}
 	return p.GetTraffic(true)
 }
@@ -88,7 +86,7 @@ func (s *XrayService) GetXrayTraffic() ([]*xray.Traffic, error) {
 func (s *XrayService) RestartXray(isForce bool) error {
 	lock.Lock()
 	defer lock.Unlock()
-	logger.Debug("restart xray, force:", isForce)
+	logger.Debug("restart sing-box, force:", isForce)
 
 	xrayConfig, err := s.GetXrayConfig()
 	if err != nil {
@@ -97,13 +95,13 @@ func (s *XrayService) RestartXray(isForce bool) error {
 
 	if p != nil && p.IsRunning() {
 		if !isForce && p.GetConfig().Equals(xrayConfig) {
-			logger.Debug("not need to restart xray")
+			logger.Debug("not need to restart sing-box")
 			return nil
 		}
 		p.Stop()
 	}
 
-	p = xray.NewProcess(xrayConfig)
+	p = singbox.NewProcess(xrayConfig)
 	result = ""
 	return p.Start()
 }
@@ -111,11 +109,11 @@ func (s *XrayService) RestartXray(isForce bool) error {
 func (s *XrayService) StopXray() error {
 	lock.Lock()
 	defer lock.Unlock()
-	logger.Debug("stop xray")
+	logger.Debug("stop sing-box")
 	if s.IsXrayRunning() {
 		return p.Stop()
 	}
-	return errors.New("xray is not running")
+	return errors.New("sing-box is not running")
 }
 
 func (s *XrayService) SetToNeedRestart() {

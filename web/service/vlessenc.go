@@ -3,14 +3,11 @@ package service
 import (
 	"encoding/json"
 	"errors"
-	"os/exec"
-	"regexp"
 	"strings"
 
 	"x-ui/database"
 	"x-ui/database/model"
 	"x-ui/logger"
-	"x-ui/xray"
 )
 
 // VlessEncStatus describes the VLESS Encryption (post-quantum) setup of the
@@ -111,26 +108,10 @@ func (s *VlessEncService) Status() (*VlessEncStatus, error) {
 }
 
 // generatePair runs the bundled core to obtain a fresh ML-KEM-768 pair.
+// generatePair is disabled: VLESS Encryption is an Xray-only extension and the
+// panel now runs sing-box as its core, which has no support for it.
 func (s *VlessEncService) generatePair() (decryption string, encryption string, err error) {
-	out, err := exec.Command(xray.GetBinaryPath(), "vlessenc").Output()
-	if err != nil {
-		return "", "", err
-	}
-	// The command prints two authentication options; prefer the post-quantum one.
-	parts := strings.SplitN(string(out), "Authentication: ML-KEM-768", 2)
-	if len(parts) != 2 {
-		parts = strings.Split(string(out), "Authentication: X25519")
-		if len(parts) != 2 {
-			return "", "", errors.New("无法解析 vlessenc 输出")
-		}
-	}
-	block := parts[1]
-	d := regexp.MustCompile(`"decryption":\s*"([^"]+)"`).FindStringSubmatch(block)
-	e := regexp.MustCompile(`"encryption":\s*"([^"]+)"`).FindStringSubmatch(block)
-	if len(d) < 2 || len(e) < 2 {
-		return "", "", errors.New("无法解析 vlessenc 输出")
-	}
-	return d[1], e[1], nil
+	return "", "", errors.New("sing-box 内核不支持 VLESS Encryption（仅 Xray 内核支持）")
 }
 
 // GeneratePair creates a new pair and stores only the client side string, so

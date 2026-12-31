@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 	"x-ui/util/common"
-	"x-ui/xray"
 )
 
 type Msg struct {
@@ -67,10 +66,10 @@ func (s *AllSetting) CheckValid() error {
 		s.WebBasePath += "/"
 	}
 
-	xrayConfig := &xray.Config{}
-	err := json.Unmarshal([]byte(s.XrayTemplateConfig), xrayConfig)
+	templateConfig := map[string]interface{}{}
+	err := json.Unmarshal([]byte(s.XrayTemplateConfig), &templateConfig)
 	if err != nil {
-		return common.NewError("xray template config invalid:", err)
+		return common.NewError("核心配置模板不是合法 JSON:", err)
 	}
 
 	_, err = time.LoadLocation(s.TimeLocation)

@@ -124,7 +124,9 @@ def main():
     endpoint = env("ENDPOINT", domain)
     tls = bool(domain) and os.path.exists(cert) and os.path.exists(key)
     insecure = env("INSECURE", "0") == "1" or not tls
-    pq = env("PQ", "1") == "1"
+    # VLESS Encryption (ML-KEM-768) is an Xray-only extension; the panel now
+    # runs sing-box as its core, which has no support for it, so keep it off.
+    pq = env("PQ", "0") == "1"
     # Hysteria2 terminates TLS itself and therefore needs a certificate; on an
     # IP-only / REALITY-only host set HY2_ENABLE=0 to skip the inbound entirely.
     hy2_enable = env("HY2_ENABLE", "1") == "1" and tls

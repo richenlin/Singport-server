@@ -1,0 +1,42 @@
+{{define "form/tuic"}}
+<a-form layout="inline">
+    <a-form-item label="UUID">
+        <a-input v-model.trim="inbound.settings.clients[0].uuid" style="width: 280px"></a-input>
+    </a-form-item>
+    <a-form-item>
+        <a-button size="small" @click="inbound.settings.clients[0].uuid = RandomUtil.randomUUID()">重新生成</a-button>
+    </a-form-item>
+    <a-form-item label="密码">
+        <a-input v-model.trim="inbound.settings.clients[0].password" style="width: 220px"></a-input>
+    </a-form-item>
+    <a-form-item>
+        <a-button size="small" @click="inbound.settings.clients[0].password = RandomUtil.randomSeq(24)">重新生成</a-button>
+    </a-form-item>
+</a-form>
+
+<a-form layout="inline">
+    <a-form-item label="拥塞控制">
+        <a-select v-model="inbound.settings.congestionControl" style="width: 130px">
+            <a-select-option value="bbr">bbr</a-select-option>
+            <a-select-option value="cubic">cubic</a-select-option>
+            <a-select-option value="new_reno">new_reno</a-select-option>
+        </a-select>
+    </a-form-item>
+    <a-form-item label="认证超时">
+        <a-input v-model.trim="inbound.settings.authTimeout" style="width: 100px"></a-input>
+    </a-form-item>
+    <a-form-item>
+        <span slot="label">
+            0-RTT
+            <a-tooltip>
+                <template slot="title">客户端也需开启 zero_rtt_handshake 才能使用</template>
+                <a-icon type="question-circle" theme="filled"></a-icon>
+            </a-tooltip>
+        </span>
+        <a-switch v-model="inbound.settings.zeroRttHandshake"></a-switch>
+    </a-form-item>
+</a-form>
+
+<a-alert type="info" show-icon style="margin-top: 8px"
+         message="TUIC v5 基于 QUIC（UDP 端口，TLS1.3 + ALPN h3），是 sing-box 原生协议；需在下方选择证书，并放行 UDP 端口。"></a-alert>
+{{end}}

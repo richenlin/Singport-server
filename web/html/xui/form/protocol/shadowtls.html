@@ -1,0 +1,43 @@
+{{define "form/shadowtls"}}
+<a-form layout="inline">
+    <a-form-item label="ShadowTLS 密码">
+        <a-input v-model.trim="inbound.settings.shadowtlsPassword" style="width: 280px"></a-input>
+    </a-form-item>
+    <a-form-item>
+        <a-button size="small" @click="inbound.settings.shadowtlsPassword = RandomUtil.randomSeq(24)">重新生成</a-button>
+    </a-form-item>
+    <a-form-item label="内层 VLESS UUID">
+        <a-input v-model.trim="inbound.settings.innerUuid" style="width: 280px"></a-input>
+    </a-form-item>
+    <a-form-item>
+        <a-button size="small" @click="inbound.settings.innerUuid = RandomUtil.randomUUID()">重新生成</a-button>
+    </a-form-item>
+</a-form>
+
+<a-form layout="inline">
+    <a-form-item label="伪装握手站点">
+        <a-input v-model.trim="inbound.settings.handshakeServer" placeholder="swdist.apple.com"
+                 style="width: 240px"></a-input>
+    </a-form-item>
+    <a-form-item label="握手端口">
+        <a-input-number v-model.number="inbound.settings.handshakePort" :min="1" :max="65535"
+                        style="width: 100px"></a-input>
+    </a-form-item>
+    <a-form-item>
+        <span slot="label">
+            内层端口
+            <a-tooltip>
+                <template slot="title">内层 VLESS 只监听 127.0.0.1，自动生成一个不冲突的端口</template>
+                <a-icon type="question-circle" theme="filled"></a-icon>
+            </a-tooltip>
+        </span>
+        <a-input-number v-model.number="inbound.settings.innerPort" :min="1" :max="65535"
+                        style="width: 110px"></a-input-number>
+        <a-button size="small" style="margin-left: 6px"
+                  @click="inbound.settings.innerPort = RandomUtil.randomIntRange(20000, 60000)">随机</a-button>
+    </a-form-item>
+</a-form>
+
+<a-alert type="info" show-icon style="margin-top: 8px"
+         message="ShadowTLS v3：外层端口伪装成所选站点的 TLS 握手，握手通过后把流量转给本机 127.0.0.1 的内层 VLESS（自动生成，无需单独建入站）。客户端请用「复制 sing-box 配置」获取含 detour 的配置；该协议无通用 URI 链接。"></a-alert>
+{{end}}

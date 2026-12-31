@@ -98,7 +98,7 @@
 
                     <div class="ib-actions">
                         <a-switch size="small" v-model="ib.enable" @change="switchEnable(ib)"></a-switch>
-                        <a-tooltip title="复制客户端链接">
+                        <a-tooltip title="复制客户端链接" v-if="ib.protocol !== 'shadowtls'">
                             <button class="icon-btn" type="button" @click="copyLink(ib)"><a-icon type="copy"></a-icon></button>
                         </a-tooltip>
                         <a-tooltip title="二维码" v-if="ib.hasLink()">

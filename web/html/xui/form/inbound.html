@@ -133,6 +133,21 @@
     <template v-if="inbound.protocol === Protocols.HYSTERIA">
         {{template "form/hysteria"}}
     </template>
+
+    <!-- anytls -->
+    <template v-if="inbound.protocol === Protocols.ANYTLS">
+        {{template "form/anytls"}}
+    </template>
+
+    <!-- tuic -->
+    <template v-if="inbound.protocol === Protocols.TUIC">
+        {{template "form/tuic"}}
+    </template>
+
+    <!-- shadowtls -->
+    <template v-if="inbound.protocol === Protocols.SHADOWTLS">
+        {{template "form/shadowtls"}}
+    </template>
 </div>
 
 <!-- stream settings -->

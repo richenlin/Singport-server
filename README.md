@@ -2,7 +2,7 @@
 
 
 ![Go](https://img.shields.io/badge/Go-1.21-00ADD8?logo=go&logoColor=white)
-![Xray](https://img.shields.io/badge/Xray-26.3.27-1F6FEB)
+![sing-box](https://img.shields.io/badge/sing--box-1.14.12-1F6FEB)
 ![Platform](https://img.shields.io/badge/Platform-linux%2Famd64-lightgrey)
 ![License](https://img.shields.io/badge/License-GPL--3.0-blue)
 
@@ -41,7 +41,7 @@
 | --- | --- |
 | 视觉 | 深色主题（`web/assets/css/theme.css`），字体自托管（IBM Plex Sans / Plex Mono / Saira Semi Condensed），不依赖外部 CDN |
 | 表单 | 按协议能力动态收敛：开启 REALITY 强制 `network=tcp`，流控只保留 `xtls-rprx-vision`，ALPN 统一归一化后再下发 |
-| 入站创建 | 新建弹窗顶部提供快速模板（VLESS+REALITY / VLESS+TLS+Vision / Hysteria2 / Trojan+TLS / VMess+WS+TLS / Shadowsocks）；Hysteria2 有完整表单（认证密码、伪装、SNI、证书选择）；证书列表由 `/xui/inbound/certs` 从 `/etc/x-ui/certs` 与 `/certs` 自动扫描并标注自签/到期日；前后端双重校验给出可读错误；保存后调 `/xui/inbound/apply` 立即重启 Xray 并反馈结果 |
+| 入站创建 | 新建弹窗顶部提供快速模板（VLESS+REALITY / VLESS+TLS+Vision / VLESS+TLS+HTTPUpgrade / Hysteria2 / AnyTLS / TUIC v5 / Trojan+TLS / VMess+WS+TLS / Shadowsocks）；Hysteria2、AnyTLS、TUIC、ShadowTLS 均有完整表单；证书列表由 `/xui/inbound/certs` 从 `/etc/x-ui/certs` 与 `/certs` 自动扫描并标注自签/到期日；前后端双重校验给出可读错误；保存后调 `/xui/inbound/apply` 立即重启内核并反馈结果 |
 | 密钥 | REALITY 密钥对与 VLESS Encryption 密钥对的生成器内置于入站弹窗，生成结果直接写回当前表单 |
 | 兼容 | 缺少表单模型的入站降级为原始 JSON 编辑，保存不会丢字段；列表的编辑按钮对所有协议开放 |
 | 缓存 | 静态资源 URL 携带构建指纹，发版后不会命中旧 JS/CSS |
@@ -60,33 +60,38 @@
 
 | 协议 | 传输 | 说明 |
 | --- | --- | --- |
-| `vmess` | tcp / ws / grpc / httpupgrade | AEAD（alterId=0 为佳） |
-| `vless` | tcp / ws / grpc / httpupgrade | Vision 的 flow 收敛为 `xtls-rprx-vision`（仅 tcp） |
-| `trojan` | tcp / ws / grpc / httpupgrade | 可与 TLS / REALITY 组合；Xray 26 已移除 Trojan flow |
-| `shadowsocks` | tcp | 常用 AEAD 方法 |
+| `vmess` | tcp / ws / grpc / httpupgrade / http(h2) | AEAD（alterId=0 为佳） |
+| `vless` | tcp / ws / grpc / httpupgrade / http(h2) | Vision 的 flow 收敛为 `xtls-rprx-vision`（仅 tcp） |
+| `trojan` | tcp / ws / grpc / httpupgrade | 可与 TLS / REALITY 组合；不支持 flow |
+| `shadowsocks` | tcp / udp | 常用 AEAD 方法 |
 | `socks` / `http` | tcp | 本地代理场景 |
-| `dokodemo-door` | tcp | 端口转发（非客户端代理协议） |
-| `hysteria2` | QUIC (h3) | 面板与数据库使用 `hysteria2`，下发内核时映射为 `hysteria`（[`database/model/model.go`](database/model/model.go)）；Xray 26 服务端不支持 salamander obfs |
+| `dokodemo-door` | tcp / udp | 端口转发（sing-box `direct` 入站） |
+| `hysteria2` | QUIC (h3) | 支持 salamander obfs、masquerade、自签/ACME 证书 |
+| `anytls` | TLS (tcp) | sing-box 原生协议（填充方案 + TLS），需证书 |
+| `tuic` | QUIC (h3, udp) | TUIC v5，sing-box 原生协议，需证书 |
+| `shadowtls` | TLS 伪装 + 内层 VLESS | ShadowTLS v3：外层端口伪装握手，detour 到自动生成的本机 VLESS 内层 |
 
 协议能力边界：
 
-- **REALITY** 仅绑定 TCP 入站（`vless` / `trojan`），开启时强制 `network=tcp`。
-- **VLESS Encryption**（ML-KEM-768 后量子）在入站表单的「VLESS Encryption」开关里管理，默认关闭；仅 Xray ≥ 26.3 客户端支持，sing-box 不支持。
-- **传输白名单与 Xray 26 对齐**：mKCP / QUIC / HTTP/2 传输、Legacy XTLS、Trojan flow 已被 Xray 26 移除，保存时后端直接拒绝并提示替代方案（tcp / ws / grpc / httpupgrade）；XHTTP 仅保留配置透传（sing-box 尚不支持）。
-- **sing-box 兼容**：入站表单只提供 sing-box 与 Xray 都支持的传输与安全层；`/xui/inbound/links` 为每个入站返回 `compat.singbox` / `compat.xray` 判定，列表卡片显示「sing-box ✓ / 仅 Xray」，入站菜单可「复制 sing-box 配置」（`POST /xui/inbound/singbox/:id`）。
+- **服务端内核是 sing-box 1.14.12**（自定义构建，开启 `with_v2ray_api` 以提供流量统计），面板只生成 sing-box 能加载的配置；不支持的选项在保存时直接拒绝并给出替代方案。
+- **REALITY** 仅绑定 TCP 入站（`vless` / `trojan`），开启时强制 `network=tcp`；sing-box 服务端用 `handshake.server/server_port` + `private_key` + `short_id` 渲染。
+- **VLESS Encryption**（ML-KEM-768）是 Xray 专属扩展，sing-box 内核不支持：表单已移除该开关，校验强制 `decryption=none`，旧数据打开编辑时会自动关闭并提示。
+- **传输白名单**：仅 tcp / ws / grpc / httpupgrade / http(h2)；mKCP、QUIC、XHTTP、Legacy XTLS、Trojan flow 在 sing-box 内核下不可用，保存时拒绝。
+- **AnyTLS / TUIC / ShadowTLS** 为 sing-box 原生协议，Xray 客户端不支持；入站菜单「复制 sing-box 配置」（`POST /xui/inbound/singbox/:id`）生成可直接粘贴的 `outbounds`（ShadowTLS 自动生成 vless + shadowtls detour 对）。
+- **兼容性判定**：`/xui/inbound/links` 为每个入站返回 `compat.singbox` / `compat.xray`，列表卡片显示「sing-box ✓ / 仅 Xray」。
 
 链接生成（[`web/service/inbound_link.go`](web/service/inbound_link.go)）：
 
 - `POST /xui/inbound/links` 一次返回全部入站，`POST /xui/inbound/link/:id` 返回单条；每条包含协议、端口、传输、安全层、特性标签、上下行流量与完整 URI。
-- 覆盖 `vless`（TLS / REALITY / Vision / 后量子）、`vmess`（tcp / ws / grpc / kcp / h2）、`trojan`、`shadowsocks`、`hysteria2`。
-- REALITY 的 `pbk` 由入站私钥用 X25519 现场推导，VLESS Encryption 的客户端串取自设置表，因此复制或扫码得到的链接与当前服务端严格一致。
+- 覆盖 `vless`（TLS / REALITY / Vision / HTTPUpgrade）、`vmess`、`trojan`、`shadowsocks`、`hysteria2`（含 obfs 参数）、`anytls`、`tuic`；ShadowTLS 无通用 URI，使用 sing-box 配置导出。
+- REALITY 的 `pbk` 由入站私钥用 X25519 现场推导；自签证书的链接/导出自动带 `insecure=1`（真证书为 0）。
 
 
 ### 交付与运维
 
 - **一条命令安装**：`install.sh` 依次完成镜像加载、证书准备、数据库初始化、编排渲染、入站生成与启动，并安装证书续期同步任务。
 - **三种形态**：自签 ACME（域名 + Caddy）、自带证书、纯 REALITY（无证书、IP 直连）。
-- **内核随镜像分发**：`vendor/xray/Xray-linux-64.zip` 入库并在构建时校验 SHA-256，构建与迁移都不依赖上游 Release CDN。
+- **内核随镜像分发**：`vendor/singbox/sing-box-linux-amd64.gz`（sing-box 1.14.12，`with_v2ray_api` 自定义构建）与 `vendor/xray/Xray-linux-64.zip`（仅保留作部署脚本的 x25519 辅助工具）入库并在构建时校验 SHA-256，构建与迁移都不依赖上游 Release CDN。
 - **离线迁移包**：`make release` 产出镜像 tar.gz、源码、安装脚本与 `SHA256SUMS`。
 - **攻击面自查**：登录限流状态可读、可清；面板口令存于 SQLite，可用 `x-ui setting -show` 校对。
 
@@ -99,20 +104,23 @@
 x-ui 面板    Go 1.21 / Gin，单进程
   ├── web/guard     登录限流 + 全局熔断
   ├── web/session   签名会话（Cookie 不含凭据）
-  └── web/html      嵌入式前端（深色主题）
+  ├── web/html      嵌入式前端（深色主题）
+  └── singbox/      配置渲染（Xray 风格入站 → sing-box 配置）+ 进程管理
   │
-  │  写入 config.json，经 gRPC Stats API 读取流量
+  │  写入 bin/config.json，经 experimental.v2ray_api 的 gRPC Stats API 读取每入站流量
   ▼
-Xray 26.3.27   同一容器内的子进程
-  ├── TCP 8443   VLESS + TLS + XTLS Vision
+sing-box 1.14.12   同一容器内的子进程（with_v2ray_api）
+  ├── TCP 8443   VLESS + TLS + Vision / AnyTLS / HTTPUpgrade
   ├── TCP 3389   VLESS + REALITY + Vision
-  └── UDP 3389   Hysteria 2
+  ├── UDP 3389   Hysteria 2（可选 salamander obfs）
+  ├── UDP 8443   TUIC v5
+  └── TCP 443    ShadowTLS v3 → 127.0.0.1 内层 VLESS
   │
   ▼
 /etc/x-ui   唯一持久化目录（数据库、证书、限流状态）
 ```
 
-面板与 Xray 运行在同一个容器内（`network_mode: host`），Xray 由面板以子进程方式启动并托管；宿主端口即入站端口，内核看到的是真实客户端地址，不做 NAT。
+面板与 sing-box 运行在同一个容器内（`network_mode: host`），sing-box 由面板以子进程方式启动并托管；入站仍以 Xray 风格的 `settings` / `streamSettings` 存在 SQLite 中，由 [`singbox/config.go`](singbox/config.go) 渲染成 sing-box 配置；宿主端口即入站端口，内核看到的是真实客户端地址，不做 NAT。
 
 
 ## 快速开始
@@ -205,7 +213,7 @@ openssl s_client -connect 203.0.113.10:3389 \
 | 迁移到新机 | 安装 Docker → 恢复 `/etc/x-ui` → 将 `compose.yaml` 放入 `/opt/x-ui` → `docker compose up -d` |
 | 证书续期 | Caddy 自动续期；`/etc/cron.d/x-ui-cert-sync` 每日 04:20 同步证书并重启面板 |
 
-**密钥轮换**：设置 → 协议密钥，重新生成 VLESS Encryption 或轮换 REALITY（单条 / 全部）。轮换成功后 Xray 自动重启，需到仪表盘或入站列表重新复制链接。
+**密钥轮换**：设置 → REALITY 密钥，轮换 REALITY 密钥对（单条 / 全部）。轮换成功后 sing-box 自动重启，需到仪表盘或入站列表重新复制链接。
 
 **面板只监听回环**：在设置中把监听地址改为 `127.0.0.1`，用 `ssh -L 4433:127.0.0.1:4433 root@<host>` 访问；回环地址不受登录限流影响，是密码锁定后的自救通道。
 
@@ -223,41 +231,53 @@ make clean
 
 ```bash
 docker build --network host -t x-ui:dev .
+docker run --rm x-ui:dev ./bin/sing-box version
 docker run --rm x-ui:dev ./bin/xray-linux-amd64 -version
 ```
 
-**内核升级**：同时修改 `Dockerfile` 中的 `XRAY_VERSION` 与 `XRAY_SHA256`，并替换 `vendor/xray/Xray-linux-64.zip`。哈希取自上游 release 的 `Xray-linux-64.zip.dgst`。不要依赖面板内的版本切换——本项目已移除该入口，且容器重建会回滚到镜像内的内核。
+**内核升级**：服务端内核是 sing-box（镜像内 `bin/sing-box`），需同时修改 `Dockerfile` 中的 `SINGBOX_VERSION` / `SINGBOX_SHA256` 并替换 `vendor/singbox/sing-box-linux-amd64.gz`。该二进制为自定义构建，编译标签需包含官方标签集 + `with_v2ray_api`（否则 `experimental.v2ray_api` 流量统计不可用）：
+
+```bash
+TAGS="with_v2ray_api,with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_cloudflared,with_usbip,with_openvpn,with_openconnect,http2legacy,badlinkname,tfogo_checklinkname0"
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+  -ldflags "-X 'github.com/sagernet/sing-box/constant.Version=1.14.12' -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid=" \
+  -tags "$TAGS" -o sing-box ./cmd/sing-box
+gzip -1 -c sing-box > vendor/singbox/sing-box-linux-amd64.gz
+```
+
+面板的配置模板（设置 → 内核配置）在旧版本升级时会自动从 Xray 模板迁移为 sing-box 模板（检测到 `api` / `routing` 等 Xray 字段即替换）。
 
 **CI**：`.github/workflows/build.yml` 在 push / PR 时构建镜像并输出版本；`.github/workflows/release.yml` 在 `v*` 标签时构建、校验并发布迁移包。
 
 ## 客户端兼容性
 
+服务端内核已换成 **sing-box 1.14.12**，客户端同样用 sing-box 时所有入站都是原生支持：
+
 | 入站类型 | sing-box 客户端 | Xray 客户端 |
 | --- | --- | --- |
-| VLESS + TLS + XTLS Vision | ✅（≥ 1.0） | ✅（≥ 1.8） |
+| VLESS + TLS + Vision | ✅（≥ 1.0） | ✅（≥ 1.8） |
 | VLESS + REALITY + Vision | ✅（需 uTLS 指纹，链接带 `fp=chrome`） | ✅（≥ 1.8） |
-| VLESS + REALITY + VLESS Encryption | ❌ 不支持（`unknown field "encryption"`） | ✅（≥ 26.3） |
-| VLESS / VMess + TLS + HTTPUpgrade | ✅ | ✅ |
-| VMess + ws / grpc + TLS | ✅ | ✅ |
+| VLESS / VMess + TLS + HTTPUpgrade / ws / grpc | ✅ | ✅ |
 | Trojan + TLS / REALITY（无 flow） | ✅ | ✅ |
-| Trojan + `flow=xtls-rprx-vision` | ❌ | ❌（Xray 26 已移除） |
-| Shadowsocks | ✅ | ✅ |
-| Hysteria2（无 obfs） | ✅ | ✅（Xray 26 服务端不支持 salamander obfs） |
-| mKCP / QUIC / HTTP2 传输 / Legacy XTLS | ❌ | ❌（Xray 26 已移除） |
-| XHTTP 传输 | ❌（1.14 尚不支持） | ✅ |
-| dokodemo-door / MTProto | ❌ | dokodemo 仅服务端转发 |
+| Shadowsocks / SOCKS / HTTP | ✅ | ✅ |
+| Hysteria2（含 salamander obfs） | ✅ | ✅（Xray ≥ 25 服务端也支持） |
+| **AnyTLS** | ✅（≥ 1.12） | ❌ |
+| **TUIC v5** | ✅ | ❌ |
+| **ShadowTLS v3 + 内层 VLESS** | ✅（导出配置含 detour） | ❌ |
+| VLESS Encryption（ML-KEM-768） | ❌（内核不支持，已移除） | ❌（内核不支持，已移除） |
+| mKCP / QUIC / HTTP(h2) 之外的旧传输 / Legacy XTLS / Trojan flow / XHTTP | ❌ | ❌ |
 
-### 服务端为 sing-box 做的适配
+### 服务端换用 sing-box 内核后的变化
 
-1. **默认关闭 VLESS Encryption**：`decryption=none`；开启后 sing-box 会在解析配置阶段直接失败，表单会给出黄色警告并把该入站标记为「仅 Xray」。
-2. **传输只保留交集**：面板提供 tcp / ws / grpc / httpupgrade；新增 HTTPUpgrade 表单与链接参数。Xray 26 已移除的 mKCP / QUIC / HTTP2 与 sing-box 不支持的 XHTTP 不再出现在新建下拉里（历史配置编辑时会提示并拒绝保存）。
-3. **移除失效选项**：Legacy XTLS 开关与 Trojan flow 选择器删除，后端校验同步拒绝。
-4. **Hysteria2 细节**：链接与导出配置自动带上 `sni`、`insecure`（自签证书为 1，真证书为 0）；Xray 26 服务端不支持 salamander obfs，面板不提供该选项。
-5. **导出 sing-box 配置**：入站菜单「复制 sing-box 配置」由 `POST /xui/inbound/singbox/:id` 生成可直接粘贴的 `outbounds`（含 reality/utls、transport、tls.insecure、obfs 等字段）。
+1. **内核与配置渲染**：新增 [`singbox/`](singbox/) 包，负责把数据库里的 Xray 风格入站（`settings` + `streamSettings`）渲染成 sing-box `inbounds`、`route`、`experimental.v2ray_api` 配置，并管理 `sing-box run -c bin/config.json` 子进程（版本、启停、错误输出）。
+2. **流量统计**：使用自定义编译的 sing-box（`with_v2ray_api`），暴露 `experimental.v2ray_api` gRPC 统计服务（服务名 `v2ray.core.app.stats.command.StatsService`，指标名 `inbound>>>tag>>>traffic>>>uplink/downlink`），面板的每入站流量/配额/到期逻辑保持不变；ShadowTLS 的内层 VLESS 复用入站 tag，因此流量也能正确计入。
+3. **新增 sing-box 原生协议**：AnyTLS（密码 + TLS）、TUIC v5（UUID/密码 + QUIC + 拥塞控制/0-RTT）、ShadowTLS v3（伪装握手站点 + 自动生成的本机内层 VLESS 端口）、Hysteria2 salamander obfs；各自有表单、校验、链接与 sing-box 配置导出。
+4. **VLESS Encryption 移除**：表单开关删除、校验拒绝非 `none` 的 `decryption`，旧数据打开编辑时自动关闭；「设置 → 协议密钥」只保留 REALITY 密钥管理。
+5. **传输与安全层收敛**：仅保留 tcp / ws / grpc / httpupgrade / http(h2) 与 none / tls / reality；mKCP / QUIC / XHTTP / Legacy XTLS / Trojan flow 在保存时被拒绝并提示替代方案。
+6. **导出 sing-box 配置**：入站菜单「复制 sing-box 配置」（`POST /xui/inbound/singbox/:id`）生成可直接粘贴的 `outbounds`，包含 reality/utls、transport、`tls.insecure`、obfs、AnyTLS/TUIC 参数以及 ShadowTLS 的 vless+shadowtls detour 对。
+7. **模板迁移**：旧版本存在数据库里的 Xray 模板（含 `api`/`routing`）会在首次启动时自动替换为 sing-box 模板（`log` / `outbounds` / `route` / `experimental.v2ray_api`）。
 
-### 内核版本说明
-
-Xray 26.x 移除了 mKCP / QUIC / HTTP2 传输、Legacy XTLS 与 Trojan flow（迁移到 XHTTP / Finalmask / Vision），因此面板与校验都以镜像内的 Xray 26.3.27 为准；`vmess + tcp/ws`、`vless + tcp/ws/grpc/httpupgrade` 在各版本间保持互通。完整兼容矩阵与回归结果见 [docs/HARDENING.md](docs/HARDENING.md)。
+完整兼容矩阵与回归结果见 [docs/HARDENING.md](docs/HARDENING.md)。
 
 
 ## 文档
@@ -270,4 +290,4 @@ Xray 26.x 移除了 mKCP / QUIC / HTTP2 传输、Legacy XTLS 与 Trojan flow（�
 
 ## 许可证
 
-本项目遵循 **GPL-3.0**，与上游 [vaxilu/x-ui](https://github.com/vaxilu/x-ui) 一致；Xray-core 遵循 MPL-2.0。详见 [LICENSE](LICENSE)。
+本项目遵循 **GPL-3.0**，与上游 [vaxilu/x-ui](https://github.com/vaxilu/x-ui) 一致；sing-box 遵循 GPL-3.0，Xray-core 遵循 MPL-2.0。详见 [LICENSE](LICENSE)。

@@ -88,6 +88,28 @@
         <p>证书: <a-tag color="green">[[ inbound.stream.tls.certs[0].certFile || '内联内容' ]]</a-tag></p>
         <p>私钥: <a-tag color="green">[[ inbound.stream.tls.certs[0].keyFile || '内联内容' ]]</a-tag></p>
         <p>伪装: <a-tag color="green">[[ inbound.stream.hysteria.masqueradeType ]]</a-tag></p>
+        <p>obfs: <a-tag :color="inbound.stream.hysteria.obfsType ? 'green' : 'orange'">[[ inbound.stream.hysteria.obfsType ? inbound.stream.hysteria.obfsType + ' / ' + inbound.stream.hysteria.obfsPassword : '未启用' ]]</a-tag></p>
+    </template>
+
+    <template v-if="dbInbound.protocol === 'anytls'">
+        <p>密码: <a-tag color="green">[[ inbound.settings.clients[0].password ]]</a-tag></p>
+        <p>SNI: <a-tag color="green">[[ inbound.stream.tls.server ]]</a-tag></p>
+        <p>证书: <a-tag color="green">[[ inbound.stream.tls.certs[0].certFile || '内联内容' ]]</a-tag></p>
+    </template>
+
+    <template v-if="dbInbound.protocol === 'tuic'">
+        <p>UUID: <a-tag color="green">[[ inbound.settings.clients[0].uuid ]]</a-tag></p>
+        <p>密码: <a-tag color="green">[[ inbound.settings.clients[0].password ]]</a-tag></p>
+        <p>拥塞控制: <a-tag color="green">[[ inbound.settings.congestionControl ]]</a-tag></p>
+        <p>SNI: <a-tag color="green">[[ inbound.stream.tls.server ]]</a-tag></p>
+        <p>ALPN: <a-tag color="green">[[ inbound.stream.tls.alpn ]]</a-tag></p>
+    </template>
+
+    <template v-if="dbInbound.protocol === 'shadowtls'">
+        <p>ShadowTLS 密码: <a-tag color="green">[[ inbound.settings.shadowtlsPassword ]]</a-tag></p>
+        <p>内层 VLESS UUID: <a-tag color="green">[[ inbound.settings.innerUuid ]]</a-tag></p>
+        <p>握手站点: <a-tag color="green">[[ inbound.settings.handshakeServer ]]:[[ inbound.settings.handshakePort ]]</a-tag></p>
+        <p>内层端口: <a-tag color="green">127.0.0.1:[[ inbound.settings.innerPort ]]</a-tag></p>
     </template>
 
     <template v-if="dbInbound.isVMess || dbInbound.isVLess || dbInbound.isTrojan || dbInbound.isSS">

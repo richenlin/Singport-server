@@ -8,6 +8,9 @@ const Protocols = {
     SOCKS: 'socks',
     HTTP: 'http',
     HYSTERIA: 'hysteria2',
+    ANYTLS: 'anytls',
+    TUIC: 'tuic',
+    SHADOWTLS: 'shadowtls',
 };
 
 const VmessMethods = {
@@ -581,7 +584,9 @@ class HysteriaStreamSettings extends XrayCommonClass {
                 auth = '',
                 masqueradeUrl = '',
                 masqueradeFile = '',
-                statusCode = 200) {
+                statusCode = 200,
+                obfsType = '',
+                obfsPassword = '') {
         super();
         this.version = version;
         this.udpIdleTimeout = udpIdleTimeout;
@@ -591,6 +596,8 @@ class HysteriaStreamSettings extends XrayCommonClass {
         this.masqueradeUrl = masqueradeUrl;
         this.masqueradeFile = masqueradeFile;
         this.statusCode = statusCode;
+        this.obfsType = obfsType || '';
+        this.obfsPassword = obfsPassword || '';
     }
 
     static fromJson(json = {}) {
@@ -604,6 +611,8 @@ class HysteriaStreamSettings extends XrayCommonClass {
             masq.url || '',
             masq.file || '',
             masq.statusCode || 200,
+            (json.obfs && json.obfs.type) || '',
+            (json.obfs && json.obfs.password) || '',
         );
     }
 
@@ -619,12 +628,19 @@ class HysteriaStreamSettings extends XrayCommonClass {
         } else {
             masquerade.content = this.masqueradeContent || '';
         }
-        return {
+        const out = {
             version: this.version || 2,
             auth: this.auth || '',
             udpIdleTimeout: this.udpIdleTimeout || 60,
             masquerade: masquerade,
         };
+        if (this.obfsType) {
+            out.obfs = {
+                type: this.obfsType,
+                password: this.obfsPassword || '',
+            };
+        }
+        return out;
     }
 }
 
@@ -795,6 +811,26 @@ class Inbound extends XrayCommonClass {
                 '/etc/x-ui/certs/hy2.key', '', '')];
             const auth = this.settings.clients && this.settings.clients[0] ? this.settings.clients[0].auth : '';
             this.stream.hysteria.auth = auth;
+        }
+        if (protocol === Protocols.ANYTLS) {
+            this.stream.network = 'tcp';
+            this.stream.security = 'tls';
+            this.stream.tls.server = location.hostname;
+            this.stream.tls.alpn = ['http/1.1'];
+            this.stream.tls.certs = [new TlsStreamSettings.Cert(true, '/etc/x-ui/certs/hy2.crt',
+                '/etc/x-ui/certs/hy2.key', '', '')];
+        }
+        if (protocol === Protocols.TUIC) {
+            this.stream.network = 'tcp';
+            this.stream.security = 'tls';
+            this.stream.tls.server = location.hostname;
+            this.stream.tls.alpn = ['h3'];
+            this.stream.tls.certs = [new TlsStreamSettings.Cert(true, '/etc/x-ui/certs/hy2.crt',
+                '/etc/x-ui/certs/hy2.key', '', '')];
+        }
+        if (protocol === Protocols.SHADOWTLS) {
+            this.stream.network = 'tcp';
+            this.stream.security = 'none';
         }
     }
 
@@ -999,6 +1035,8 @@ class Inbound extends XrayCommonClass {
             case Protocols.TROJAN:
             case Protocols.SHADOWSOCKS:
             case Protocols.HYSTERIA:
+            case Protocols.ANYTLS:
+            case Protocols.TUIC:
                 break;
             default:
                 return false;
@@ -1062,6 +1100,9 @@ class Inbound extends XrayCommonClass {
             case Protocols.TROJAN:
             case Protocols.SHADOWSOCKS:
             case Protocols.HYSTERIA:
+            case Protocols.ANYTLS:
+            case Protocols.TUIC:
+            case Protocols.SHADOWTLS:
                 return true;
             default:
                 return false;
@@ -1249,6 +1290,8 @@ class Inbound extends XrayCommonClass {
             case Protocols.SHADOWSOCKS: return this.genSSLink(address, remark);
             case Protocols.TROJAN: return this.genTrojanLink(address, remark);
             case Protocols.HYSTERIA: return this.genHysteriaLink(address, remark);
+            case Protocols.ANYTLS: return this.genAnyTlsLink(address, remark);
+            case Protocols.TUIC: return this.genTuicLink(address, remark);
             default: return '';
         }
     }
@@ -1275,6 +1318,46 @@ class Inbound extends XrayCommonClass {
         return `hysteria2://${auth}@${address}:${this.port}/?${params.toString()}#${encodeURIComponent(remark)}`;
     }
 
+    genAnyTlsLink(address='', remark='') {
+        if (this.protocol !== Protocols.ANYTLS) {
+            return '';
+        }
+        const password = this.settings.clients && this.settings.clients[0] ? this.settings.clients[0].password : '';
+        if (!password) {
+            return '';
+        }
+        const params = new URLSearchParams();
+        const sni = this.stream.tls.server || '';
+        if (sni) {
+            params.set('sni', sni);
+        }
+        const cert = this.stream.tls.certs && this.stream.tls.certs[0];
+        params.set('insecure', cert && !cert.useFile ? '1' : '0');
+        params.set('fp', 'chrome');
+        return `anytls://${encodeURIComponent(password)}@${address}:${this.port}/?${params.toString()}#${encodeURIComponent(remark)}`;
+    }
+
+    genTuicLink(address='', remark='') {
+        if (this.protocol !== Protocols.TUIC) {
+            return '';
+        }
+        const client = this.settings.clients && this.settings.clients[0];
+        if (!client || !client.uuid || !client.password) {
+            return '';
+        }
+        const params = new URLSearchParams();
+        params.set('congestion_control', this.settings.congestionControl || 'bbr');
+        params.set('udp_relay_mode', this.settings.udpRelayMode || 'native');
+        params.set('alpn', 'h3');
+        const sni = this.stream.tls.server || '';
+        if (sni) {
+            params.set('sni', sni);
+        }
+        const cert = this.stream.tls.certs && this.stream.tls.certs[0];
+        params.set('insecure', cert && !cert.useFile ? '1' : '0');
+        return `tuic://${encodeURIComponent(client.uuid)}:${encodeURIComponent(client.password)}@${address}:${this.port}/?${params.toString()}#${encodeURIComponent(remark)}`;
+    }
+
     static fromJson(json={}) {
         return new Inbound(
             json.port,
@@ -1296,7 +1379,8 @@ class Inbound extends XrayCommonClass {
                 this.stream.hysteria.auth = auth;
             }
         }
-        if (this.canEnableStream() || this.protocol === Protocols.TROJAN || this.protocol === Protocols.HYSTERIA) {
+        if (this.canEnableStream() || this.protocol === Protocols.TROJAN || this.protocol === Protocols.HYSTERIA
+            || this.protocol === Protocols.ANYTLS || this.protocol === Protocols.TUIC) {
             streamSettings = this.stream.toJson();
         }
         return {
@@ -1328,6 +1412,9 @@ Inbound.Settings = class extends XrayCommonClass {
             case Protocols.SOCKS: return new Inbound.SocksSettings(protocol);
             case Protocols.HTTP: return new Inbound.HttpSettings(protocol);
             case Protocols.HYSTERIA: return new Inbound.HysteriaSettings(protocol);
+            case Protocols.ANYTLS: return new Inbound.AnyTLSSettings(protocol);
+            case Protocols.TUIC: return new Inbound.TuicSettings(protocol);
+            case Protocols.SHADOWTLS: return new Inbound.ShadowTLSSettings(protocol);
             default: return null;
         }
     }
@@ -1343,6 +1430,9 @@ Inbound.Settings = class extends XrayCommonClass {
             case Protocols.SOCKS: return Inbound.SocksSettings.fromJson(json);
             case Protocols.HTTP: return Inbound.HttpSettings.fromJson(json);
             case Protocols.HYSTERIA: return Inbound.HysteriaSettings.fromJson(json);
+            case Protocols.ANYTLS: return Inbound.AnyTLSSettings.fromJson(json);
+            case Protocols.TUIC: return Inbound.TuicSettings.fromJson(json);
+            case Protocols.SHADOWTLS: return Inbound.ShadowTLSSettings.fromJson(json);
             default: return null;
         }
     }
@@ -1809,6 +1899,152 @@ Inbound.HysteriaSettings = class extends Inbound.Settings {
         return {
             version: 2,
             clients: Inbound.HysteriaSettings.toJsonArray(this.clients),
+        };
+    }
+};
+
+Inbound.AnyTLSSettings = class extends Inbound.Settings {
+    constructor(protocol, clients = [new Inbound.AnyTLSSettings.Client()]) {
+        super(protocol);
+        this.clients = clients;
+    }
+
+    addClient() {
+        this.clients.push(new Inbound.AnyTLSSettings.Client());
+    }
+
+    delClient(index) {
+        if (this.clients.length > 1) {
+            this.clients.splice(index, 1);
+        }
+    }
+
+    static fromJson(json = {}) {
+        const clients = (json.clients || []).map(c => Inbound.AnyTLSSettings.Client.fromJson(c));
+        if (clients.length === 0) {
+            clients.push(new Inbound.AnyTLSSettings.Client());
+        }
+        return new Inbound.AnyTLSSettings(Protocols.ANYTLS, clients);
+    }
+
+    toJson() {
+        return {clients: Inbound.AnyTLSSettings.toJsonArray(this.clients)};
+    }
+};
+
+Inbound.AnyTLSSettings.Client = class extends XrayCommonClass {
+    constructor(password = RandomUtil.randomSeq(24), email = '') {
+        super();
+        this.password = password;
+        this.email = email;
+    }
+
+    static fromJson(json = {}) {
+        return new Inbound.AnyTLSSettings.Client(json.password, json.email || '');
+    }
+};
+
+Inbound.TuicSettings = class extends Inbound.Settings {
+    constructor(protocol,
+                clients = [new Inbound.TuicSettings.Client()],
+                congestionControl = 'bbr',
+                authTimeout = '3s',
+                zeroRttHandshake = false,
+                udpRelayMode = 'native') {
+        super(protocol);
+        this.clients = clients;
+        this.congestionControl = congestionControl;
+        this.authTimeout = authTimeout;
+        this.zeroRttHandshake = zeroRttHandshake;
+        this.udpRelayMode = udpRelayMode;
+    }
+
+    addClient() {
+        this.clients.push(new Inbound.TuicSettings.Client());
+    }
+
+    delClient(index) {
+        if (this.clients.length > 1) {
+            this.clients.splice(index, 1);
+        }
+    }
+
+    static fromJson(json = {}) {
+        const clients = (json.clients || []).map(c => Inbound.TuicSettings.Client.fromJson(c));
+        if (clients.length === 0) {
+            clients.push(new Inbound.TuicSettings.Client());
+        }
+        return new Inbound.TuicSettings(
+            Protocols.TUIC,
+            clients,
+            json.congestion_control || 'bbr',
+            json.auth_timeout || '3s',
+            !!json.zero_rtt_handshake,
+            json.udp_relay_mode || 'native',
+        );
+    }
+
+    toJson() {
+        return {
+            clients: Inbound.TuicSettings.toJsonArray(this.clients),
+            congestion_control: this.congestionControl || 'bbr',
+            auth_timeout: this.authTimeout || '3s',
+            zero_rtt_handshake: !!this.zeroRttHandshake,
+            udp_relay_mode: this.udpRelayMode || 'native',
+        };
+    }
+};
+
+Inbound.TuicSettings.Client = class extends XrayCommonClass {
+    constructor(uuid = RandomUtil.randomUUID(), password = RandomUtil.randomSeq(24), email = '') {
+        super();
+        this.uuid = uuid;
+        this.password = password;
+        this.email = email;
+    }
+
+    static fromJson(json = {}) {
+        return new Inbound.TuicSettings.Client(json.uuid || json.id, json.password, json.email || '');
+    }
+};
+
+Inbound.ShadowTLSSettings = class extends Inbound.Settings {
+    constructor(protocol,
+                shadowtlsPassword = RandomUtil.randomSeq(24),
+                innerUuid = RandomUtil.randomUUID(),
+                handshakeServer = '',
+                handshakePort = 443,
+                innerPort = RandomUtil.randomIntRange(20000, 60000),
+                email = '') {
+        super(protocol);
+        this.shadowtlsPassword = shadowtlsPassword;
+        this.innerUuid = innerUuid;
+        this.handshakeServer = handshakeServer;
+        this.handshakePort = handshakePort;
+        this.innerPort = innerPort;
+        this.email = email;
+    }
+
+    static fromJson(json = {}) {
+        return new Inbound.ShadowTLSSettings(
+            Protocols.SHADOWTLS,
+            json.shadowtls_password || RandomUtil.randomSeq(24),
+            json.inner_uuid || RandomUtil.randomUUID(),
+            json.handshake_server || '',
+            json.handshake_port || 443,
+            json.inner_port || RandomUtil.randomIntRange(20000, 60000),
+            json.email || '',
+        );
+    }
+
+    toJson() {
+        return {
+            shadowtls_password: this.shadowtlsPassword,
+            inner_uuid: this.innerUuid,
+            handshake_server: this.handshakeServer,
+            handshake_port: this.handshakePort || 443,
+            inner_port: this.innerPort,
+            email: this.email || '',
         };
     }
 };

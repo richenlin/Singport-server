@@ -53,6 +53,9 @@
         SOCKS: Protocols.SOCKS,
         HTTP: Protocols.HTTP,
         HYSTERIA: Protocols.HYSTERIA,
+        ANYTLS: Protocols.ANYTLS,
+        TUIC: Protocols.TUIC,
+        SHADOWTLS: Protocols.SHADOWTLS,
     };
 
     const PROTOCOL_HINTS = {
@@ -64,6 +67,9 @@
         'socks': 'SOCKS5 代理',
         'http': 'HTTP 代理',
         'hysteria2': 'Hysteria2：UDP + QUIC，需证书',
+        'anytls': 'AnyTLS：sing-box 原生 TLS 隧道，需证书',
+        'tuic': 'TUIC v5：sing-box 原生 QUIC(UDP) 协议，需证书',
+        'shadowtls': 'ShadowTLS v3：TLS 伪装 + 内层 VLESS，无需证书',
     };
 
     new Vue({
@@ -81,6 +87,8 @@
                 { key: 'vision', title: 'VLESS + TLS + Vision', hint: '需证书 · 常用 8443/TCP', port: 8443 },
                 { key: 'httpupgrade', title: 'VLESS + TLS + HTTPUpgrade', hint: '需证书 · 抗探测 · sing-box 支持', port: 8443 },
                 { key: 'hy2', title: 'Hysteria2', hint: 'UDP + QUIC · 需证书', port: 3389 },
+                { key: 'anytls', title: 'AnyTLS', hint: 'sing-box 原生 · 需证书', port: 8443 },
+                { key: 'tuic', title: 'TUIC v5', hint: 'sing-box 原生 · UDP/QUIC · 需证书', port: 8443 },
                 { key: 'trojan', title: 'Trojan + TLS', hint: '需证书 · 可回落伪装', port: 8443 },
                 { key: 'vmess', title: 'VMess + WS + TLS', hint: '需证书 · 兼容性最好', port: 8080 },
                 { key: 'ss', title: 'Shadowsocks', hint: '最简 · 无需证书', port: 8388 },
@@ -109,7 +117,7 @@
                 return !!(info && info.selfSigned);
             },
             legacyNetwork() {
-                return ['kcp', 'quic', 'http', 'h2'].includes(this.inbound.stream.network);
+                return ['kcp', 'quic', 'xhttp'].includes(this.inbound.stream.network);
             },
             compatIssues() {
                 const inbound = this.inbound;
@@ -117,18 +125,15 @@
                 const p = inbound.protocol;
                 const network = inbound.stream.network || 'tcp';
                 const security = inbound.stream.security || 'none';
-                if (['kcp', 'quic', 'http', 'h2'].includes(network)) {
-                    issues.push('传输 ' + network + ' 已被 Xray 26 移除，sing-box 也不支持');
-                }
-                if (network === 'xhttp') {
-                    issues.push('XHTTP 传输 sing-box 1.14 尚不支持');
+                if (['kcp', 'quic', 'xhttp'].includes(network)) {
+                    issues.push('sing-box 内核不支持 ' + network + ' 传输，请改用 tcp / ws / grpc / httpupgrade');
                 }
                 if (security === 'xtls') {
-                    issues.push('Legacy XTLS 已被 Xray 26 移除');
+                    issues.push('sing-box 内核不支持 Legacy XTLS');
                 }
                 if (p === Protocols.VLESS) {
                     if (inbound.settings.decryption && inbound.settings.decryption !== 'none') {
-                        issues.push('VLESS Encryption 仅 Xray ≥ 26.3 客户端支持');
+                        issues.push('sing-box 内核不支持 VLESS Encryption');
                     }
                     const flow = inbound.settings.vlesses && inbound.settings.vlesses[0]
                         ? inbound.settings.vlesses[0].flow : '';
@@ -138,7 +143,7 @@
                 }
                 if (p === Protocols.TROJAN && inbound.settings.clients && inbound.settings.clients[0]
                     && inbound.settings.clients[0].flow) {
-                    issues.push('Trojan flow 已被 Xray 26 移除');
+                    issues.push('Trojan 不支持 flow（sing-box 与 Xray 26 均已移除）');
                 }
                 if (p === Protocols.DOKODEMO) {
                     issues.push('端口转发入站不是客户端代理协议');
@@ -154,7 +159,15 @@
                 this.activePreset = '';
                 inModal.error = '';
                 this.loadCerts();
-                this.$nextTick(() => this.syncHysteriaAuth());
+                this.$nextTick(() => {
+                    this.syncHysteriaAuth();
+                    const inbound = this.inbound;
+                    if (inbound.protocol === Protocols.VLESS && inbound.settings.decryption
+                        && inbound.settings.decryption !== 'none') {
+                        inbound.settings.decryption = 'none';
+                        this.$message.info('已关闭 VLESS Encryption（sing-box 内核不支持），保存后生效');
+                    }
+                });
             },
         },
         methods: {
@@ -194,18 +207,59 @@
                 }
                 const network = inbound.stream.network || 'tcp';
                 const security = inbound.stream.security || 'none';
-                if (['kcp', 'quic', 'http', 'h2'].includes(network)) {
-                    return 'Xray 26 已移除 ' + network + ' 传输，请改选 tcp / ws / grpc / httpupgrade';
+                if (['kcp', 'quic', 'xhttp'].includes(network)) {
+                    return 'sing-box 内核不支持 ' + network + ' 传输，请改选 tcp / ws / grpc / httpupgrade';
                 }
                 if (security === 'xtls') {
-                    return 'Xray 26 已移除 Legacy XTLS，请改用 tls + flow=xtls-rprx-vision 或 reality';
+                    return 'sing-box 内核不支持 Legacy XTLS，请改用 tls + flow=xtls-rprx-vision 或 reality';
                 }
                 if (p === Protocols.TROJAN && inbound.settings.clients[0].flow) {
-                    return 'Xray 26 已移除 Trojan flow，如需 Vision 请改用 VLESS + TLS/REALITY';
+                    return 'Trojan 不支持 flow，如需 Vision 请改用 VLESS + TLS/REALITY';
+                }
+                if (p === Protocols.VLESS && inbound.settings.decryption && inbound.settings.decryption !== 'none') {
+                    return 'sing-box 内核不支持 VLESS Encryption，请关闭该功能';
+                }
+                if (p === Protocols.ANYTLS) {
+                    if (!inbound.settings.clients[0].password) {
+                        return 'AnyTLS 认证密码不能为空';
+                    }
+                    if (security !== 'tls') {
+                        return 'AnyTLS 必须使用 TLS（在「传输安全」里开启 TLS 并选择证书）';
+                    }
+                }
+                if (p === Protocols.TUIC) {
+                    if (!inbound.settings.clients[0].uuid || !inbound.settings.clients[0].password) {
+                        return 'TUIC 需要 UUID 与密码';
+                    }
+                    if (security !== 'tls') {
+                        return 'TUIC 必须使用 TLS（在「传输安全」里开启 TLS 并选择证书）';
+                    }
+                }
+                if (p === Protocols.SHADOWTLS) {
+                    if (!inbound.settings.shadowtlsPassword) {
+                        return 'ShadowTLS 密码不能为空';
+                    }
+                    if (!inbound.settings.innerUuid) {
+                        return 'ShadowTLS 需要内层 VLESS UUID';
+                    }
+                    if (!inbound.settings.handshakeServer) {
+                        return 'ShadowTLS 需要填写伪装握手站点（如 swdist.apple.com）';
+                    }
+                    const innerPort = Number(inbound.settings.innerPort);
+                    if (!Number.isInteger(innerPort) || innerPort < 1 || innerPort > 65535) {
+                        return 'ShadowTLS 内层端口必须是 1-65535 的整数';
+                    }
+                    if (innerPort === port) {
+                        return 'ShadowTLS 内层端口不能与外层端口相同';
+                    }
+                    return '';
                 }
                 if (p === Protocols.HYSTERIA) {
                     if (!inbound.settings.clients[0].auth) {
                         return 'Hysteria2 认证密码不能为空';
+                    }
+                    if (inbound.stream.hysteria.obfsType && !inbound.stream.hysteria.obfsPassword) {
+                        return '启用 obfs 后需要填写 obfs 密码';
                     }
                     if (!inbound.stream.tls.server) {
                         return 'Hysteria2 需要填写 SNI（域名或服务器地址）';
@@ -252,6 +306,10 @@
                         inbound.stream.tls.certs = [this.defaultCert()];
                     }
                     this.syncHysteriaAuth();
+                } else if (inbound.protocol === Protocols.ANYTLS || inbound.protocol === Protocols.TUIC) {
+                    if (!cert || !cert.certFile || cert.certFile === '/etc/x-ui/certs/hy2.crt') {
+                        inbound.stream.tls.certs = [this.defaultCert()];
+                    }
                 } else if (inbound.protocol === Protocols.TROJAN) {
                     if (!cert || !cert.certFile) {
                         inbound.stream.tls.certs = [this.defaultCert()];
@@ -336,6 +394,22 @@
                         this.dbInbound.remark = remark || 'vless-httpupgrade';
                         break;
                     }
+                    case 'anytls': {
+                        inbound.protocol = Protocols.ANYTLS;
+                        inbound.stream.tls.server = location.hostname;
+                        inbound.stream.tls.alpn = ['http/1.1'];
+                        inbound.stream.tls.certs = [this.defaultCert()];
+                        this.dbInbound.remark = remark || 'anytls';
+                        break;
+                    }
+                    case 'tuic': {
+                        inbound.protocol = Protocols.TUIC;
+                        inbound.stream.tls.server = location.hostname;
+                        inbound.stream.tls.alpn = ['h3'];
+                        inbound.stream.tls.certs = [this.defaultCert()];
+                        this.dbInbound.remark = remark || 'tuic';
+                        break;
+                    }
                     case 'hy2': {
                         inbound.protocol = Protocols.HYSTERIA;
                         inbound.stream.tls.server = location.hostname;
@@ -395,6 +469,23 @@
                     inbound.settings.decryption = 'none';
                     this.$message.info('已关闭 VLESS Encryption（sing-box 客户端不支持）');
                 }
+            },
+            toggleHysteriaObfs(enabled) {
+                const hysteria = this.inbound.stream.hysteria;
+                if (enabled) {
+                    hysteria.obfsType = 'salamander';
+                    if (!hysteria.obfsPassword) {
+                        hysteria.obfsPassword = RandomUtil.randomSeq(24);
+                    }
+                } else {
+                    hysteria.obfsType = '';
+                    hysteria.obfsPassword = '';
+                }
+            },
+            regenerateHysteriaObfs() {
+                const hysteria = this.inbound.stream.hysteria;
+                hysteria.obfsType = 'salamander';
+                hysteria.obfsPassword = RandomUtil.randomSeq(24);
             },
             syncHysteriaAuth() {
                 const inbound = this.inbound;

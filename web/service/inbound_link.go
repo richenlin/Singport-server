@@ -49,6 +49,7 @@ func (c *ClientCompat) add(reason string) {
 
 type inboundUser struct {
 	Id       string `json:"id"`
+	UUID     string `json:"uuid"`
 	AlterId  int    `json:"alterId"`
 	Email    string `json:"email"`
 	Flow     string `json:"flow"`
@@ -63,19 +64,25 @@ type inboundAccount struct {
 }
 
 type inboundSettings struct {
-	Clients    []inboundUser    `json:"clients"`
-	Accounts   []inboundAccount `json:"accounts"`
-	Auth       string           `json:"auth"`
-	Decryption string           `json:"decryption"`
-	Method     string           `json:"method"`
-	Password   string           `json:"password"`
-	Version    int              `json:"version"`
-}
-
-type inboundHysteriaSettings struct {
-	Version        int    `json:"version"`
-	Auth           string `json:"auth"`
-	UDPIdleTimeout int    `json:"udpIdleTimeout"`
+	Clients           []inboundUser    `json:"clients"`
+	Accounts          []inboundAccount `json:"accounts"`
+	Auth              string           `json:"auth"`
+	Decryption        string           `json:"decryption"`
+	Method            string           `json:"method"`
+	Password          string           `json:"password"`
+	Version           int              `json:"version"`
+	Network           string           `json:"network"`
+	Address           string           `json:"address"`
+	Port              int              `json:"port"`
+	CongestionControl string           `json:"congestion_control"`
+	AuthTimeout       string           `json:"auth_timeout"`
+	ZeroRTTHandshake  bool             `json:"zero_rtt_handshake"`
+	UDPRelayMode      string           `json:"udp_relay_mode"`
+	ShadowTLSPassword string           `json:"shadowtls_password"`
+	InnerUUID         string           `json:"inner_uuid"`
+	HandshakeServer   string           `json:"handshake_server"`
+	HandshakePort     int              `json:"handshake_port"`
+	InnerPort         int              `json:"inner_port"`
 }
 
 type inboundTLSSettings struct {
@@ -118,7 +125,13 @@ type streamSettings struct {
 		Path string `json:"path"`
 		Host string `json:"host"`
 	} `json:"httpupgradeSettings"`
-	HysteriaSettings *inboundHysteriaSettings `json:"hysteriaSettings"`
+	HysteriaSettings *struct {
+		Auth string `json:"auth"`
+		Obfs *struct {
+			Type     string `json:"type"`
+			Password string `json:"password"`
+		} `json:"obfs"`
+	} `json:"hysteriaSettings"`
 }
 
 // wsHost returns the Host header of a WebSocket transport. The panel stores it
@@ -164,6 +177,9 @@ func featureList(ss *streamSettings, settings *inboundSettings) []string {
 	features := make([]string, 0, 5)
 	if ss.Network != "" {
 		features = append(features, ss.Network)
+	}
+	if ss.HysteriaSettings != nil && ss.HysteriaSettings.Obfs != nil && ss.HysteriaSettings.Obfs.Type != "" {
+		features = append(features, "obfs")
 	}
 	switch {
 	case ss.Security == "reality":
@@ -256,8 +272,18 @@ func buildInboundLink(inbound *model.Inbound, host string) *InboundLink {
 			insecure = "1"
 		}
 		q.Set("insecure", insecure)
+		if ss.HysteriaSettings != nil && ss.HysteriaSettings.Obfs != nil && ss.HysteriaSettings.Obfs.Type != "" {
+			q.Set("obfs", ss.HysteriaSettings.Obfs.Type)
+			q.Set("obfs-password", ss.HysteriaSettings.Obfs.Password)
+		}
 		link.Link = fmt.Sprintf("hysteria2://%s@%s/?%s#%s", auth, address, q.Encode(),
 			url.QueryEscape(inbound.Remark))
+	case "anytls":
+		link.Link, link.Error = buildAnyTLSLink(inbound, settings, ss, address)
+	case "tuic":
+		link.Link, link.Error = buildTuicLink(inbound, settings, ss, address)
+	case "shadowtls":
+		link.Error = "ShadowTLS 入站请使用「复制 sing-box 配置」"
 	default:
 		link.Error = "该协议不支持生成分享链接"
 	}
@@ -531,35 +557,38 @@ func clientCompat(inbound *model.Inbound, settings *inboundSettings, ss *streamS
 	security := orDefault(ss.Security, "none")
 
 	switch protocol {
-	case "vless", "vmess", "trojan", "shadowsocks", "hysteria2", "hysteria", "socks", "http":
+	case "vless", "vmess", "trojan", "shadowsocks", "hysteria2", "hysteria", "socks", "http", "anytls", "tuic", "shadowtls":
 	case "dokodemo-door":
 		sb.add("端口转发入站（dokodemo-door）不是客户端代理协议")
+		xr.add("端口转发入站（dokodemo-door）不是客户端代理协议")
 	case "mtproto":
-		sb.add("sing-box 不支持 MTProto 出站")
+		sb.add("sing-box 内核不支持 MTProto")
+		xr.add("sing-box 内核不支持 MTProto")
 	default:
 		sb.add("sing-box 不支持协议 " + protocol)
+		xr.add("Xray 不支持协议 " + protocol)
+	}
+	if protocol == "anytls" || protocol == "tuic" || protocol == "shadowtls" {
+		xr.add("Xray 客户端不支持 " + protocol + "（sing-box 原生协议）")
 	}
 
-	// Hysteria2 carries its own QUIC transport, so the network field is the
-	// protocol marker rather than a v2ray transport and must not be validated
-	// against the transport whitelist.
-	if protocol != "hysteria2" && protocol != "hysteria" {
+	// Hysteria2 carries its own QUIC transport; AnyTLS/TUIC/ShadowTLS are fixed
+	// single-connection protocols, so only v2ray-transport protocols are checked.
+	if protocol != "hysteria2" && protocol != "hysteria" &&
+		protocol != "anytls" && protocol != "tuic" && protocol != "shadowtls" {
 		switch network {
-		case "tcp", "ws", "grpc", "httpupgrade":
+		case "tcp", "ws", "grpc", "httpupgrade", "http", "h2":
 		case "kcp":
-			xr.add("Xray 26 已移除 mKCP 传输，请改用 tcp / ws / grpc / httpupgrade")
-			sb.add("sing-box 不支持 mKCP 传输")
+			sb.add("sing-box 内核不支持 mKCP 传输")
+			xr.add("Xray 26 已移除 mKCP 传输")
 		case "quic":
-			xr.add("Xray 26 已移除 QUIC 传输，请改用 tcp / ws / grpc / httpupgrade 或 Hysteria2")
-			sb.add("Xray 26 服务端已不支持 QUIC 传输")
-		case "http", "h2":
-			xr.add("Xray 26 已移除 HTTP/2 传输，请改用 ws / grpc / httpupgrade")
-			sb.add("Xray 26 服务端已不支持 HTTP/2 传输")
+			sb.add("sing-box 内核不支持 QUIC 传输，请改用 Hysteria2 / TUIC")
+			xr.add("Xray 26 已移除 QUIC 传输")
 		case "xhttp":
-			sb.add("sing-box 1.14 尚不支持 XHTTP 传输，请改用 httpupgrade / ws / grpc")
+			sb.add("sing-box 内核不支持 XHTTP 传输")
 		default:
-			xr.add("Xray 26 不支持传输 " + network)
 			sb.add("sing-box 不支持传输 " + network)
+			xr.add("Xray 26 不支持传输 " + network)
 		}
 	}
 
@@ -570,8 +599,8 @@ func clientCompat(inbound *model.Inbound, settings *inboundSettings, ss *streamS
 			sb.add("sing-box 的 REALITY 仅支持 VLESS / Trojan")
 		}
 	case "xtls":
-		xr.add("Xray 26 已移除 Legacy XTLS，请改用 tls + flow=xtls-rprx-vision 或 reality")
-		sb.add("sing-box 不支持 Legacy XTLS")
+		sb.add("sing-box 内核不支持 Legacy XTLS")
+		xr.add("Xray 26 已移除 Legacy XTLS")
 	default:
 		sb.add("sing-box 不支持安全层 " + security)
 		xr.add("Xray 26 不支持安全层 " + security)
@@ -579,7 +608,7 @@ func clientCompat(inbound *model.Inbound, settings *inboundSettings, ss *streamS
 
 	if protocol == "vless" {
 		if settings.Decryption != "" && settings.Decryption != "none" {
-			sb.add("VLESS Encryption（ML-KEM-768）仅 Xray ≥ 26.3 客户端支持，sing-box 不支持")
+			sb.add("VLESS Encryption 不受 sing-box 内核支持，请关闭")
 		}
 		if len(settings.Clients) > 0 {
 			if flow := settings.Clients[0].Flow; flow != "" && flow != "xtls-rprx-vision" {
@@ -588,7 +617,7 @@ func clientCompat(inbound *model.Inbound, settings *inboundSettings, ss *streamS
 		}
 	}
 	if protocol == "trojan" && len(settings.Clients) > 0 && settings.Clients[0].Flow != "" {
-		msg := "Xray 26 已移除 Trojan flow，sing-box 也不支持"
+		msg := "Trojan 不支持 flow（sing-box 与 Xray 26 均已移除）"
 		xr.add(msg)
 		sb.add(msg)
 	}
@@ -596,4 +625,60 @@ func clientCompat(inbound *model.Inbound, settings *inboundSettings, ss *streamS
 	sb.Ok = len(sb.Reasons) == 0
 	xr.Ok = len(xr.Reasons) == 0
 	return &InboundCompat{SingBox: sb, Xray: xr}
+}
+
+// buildAnyTLSLink renders an anytls:// share link (password + TLS + SNI).
+func buildAnyTLSLink(inbound *model.Inbound, settings *inboundSettings, ss *streamSettings, address string) (string, string) {
+	if len(settings.Clients) == 0 || settings.Clients[0].Password == "" {
+		return "", "缺少客户端密码"
+	}
+	q := url.Values{}
+	if ss.TLSSettings != nil && ss.TLSSettings.ServerName != "" {
+		q.Set("sni", ss.TLSSettings.ServerName)
+	}
+	insecure := "0"
+	if ss.TLSSettings != nil && len(ss.TLSSettings.Certificates) > 0 &&
+		certFileSelfSigned(ss.TLSSettings.Certificates[0].CertificateFile) {
+		insecure = "1"
+	}
+	q.Set("insecure", insecure)
+	q.Set("fp", "chrome")
+	return fmt.Sprintf("anytls://%s@%s/?%s#%s", url.QueryEscape(settings.Clients[0].Password), address,
+		q.Encode(), url.QueryEscape(inbound.Remark)), ""
+}
+
+// buildTuicLink renders a TUIC v5 share link (uuid:password + TLS + QUIC).
+func buildTuicLink(inbound *model.Inbound, settings *inboundSettings, ss *streamSettings, address string) (string, string) {
+	if len(settings.Clients) == 0 {
+		return "", "缺少客户端配置"
+	}
+	client := settings.Clients[0]
+	uuid := client.UUID
+	if uuid == "" {
+		uuid = client.Id
+	}
+	if uuid == "" || client.Password == "" {
+		return "", "TUIC 需要 UUID 与密码"
+	}
+	q := url.Values{}
+	q.Set("congestion_control", orDefault(settings.CongestionControl, "bbr"))
+	q.Set("udp_relay_mode", orDefault(settings.UDPRelayMode, "native"))
+	alpn := "h3"
+	if ss.TLSSettings != nil {
+		if ss.TLSSettings.ServerName != "" {
+			q.Set("sni", ss.TLSSettings.ServerName)
+		}
+		if len(ss.TLSSettings.ALPN) > 0 && ss.TLSSettings.ALPN[0] != "" {
+			alpn = strings.Join(ss.TLSSettings.ALPN, ",")
+		}
+	}
+	q.Set("alpn", alpn)
+	insecure := "0"
+	if ss.TLSSettings != nil && len(ss.TLSSettings.Certificates) > 0 &&
+		certFileSelfSigned(ss.TLSSettings.Certificates[0].CertificateFile) {
+		insecure = "1"
+	}
+	q.Set("insecure", insecure)
+	return fmt.Sprintf("tuic://%s:%s@%s/?%s#%s", url.QueryEscape(uuid), url.QueryEscape(client.Password),
+		address, q.Encode(), url.QueryEscape(inbound.Remark)), ""
 }
