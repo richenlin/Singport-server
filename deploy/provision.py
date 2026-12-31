@@ -169,7 +169,8 @@ def main():
         er = env("VLESSENC_ENCRYPTION")
         if not dec or not er:
             dec, er = vlessenc()
-    upsert(con, "inbound-reality", reality_port, "vless", f"vless-pq-reality-{reality_port}",
+    reality_remark = f"vless{'-pq' if pq else ''}-reality-{reality_port}"
+    upsert(con, "inbound-reality", reality_port, "vless", reality_remark,
            {"decryption": dec,
             "clients": [{"id": uuid_r, "flow": "xtls-rprx-vision"}]},
            {"network": "tcp", "security": "reality", "realitySettings": {
